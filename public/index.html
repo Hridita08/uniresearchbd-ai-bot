@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniResearch BD — AI বট ও অ্যাডমিন ড্যাশবোর্ড</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Optional ADMIN_PIN Lock Overlay -->
+  <div id="pinOverlay" class="pin-overlay hidden">
+    <div class="pin-card">
+      <div class="brand-badge">🔒 অ্যাডমিন লক</div>
+      <h2>UniResearch BD ড্যাশবোর্ড</h2>
+      <p>প্রবেশ করতে আপনার <code>ADMIN_PIN</code> দিন।</p>
+      <form id="pinForm">
+        <input id="pinInput" type="password" placeholder="অ্যাডমিন পিন লিখুন..." required autocomplete="current-password" />
+        <button type="submit" class="btn btn-primary full-width">আনলক করুন</button>
+      </form>
+      <p id="pinError" class="error-text hidden"></p>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-dot">UR</div>
+        <div>
+          <h1 id="headerPageName">UniResearch BD</h1>
+          <p class="subtitle">বাংলা / Banglish AI চ্যাটবট ও অ্যাডমিন প্যানেল</p>
+        </div>
+      </div>
+      <div id="statusBadges" class="status-badges"></div>
+    </header>
+
+    <!-- Main Navigation Tabs (4 Tabs) -->
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="services">📦 সার্ভিস ও স্টক</button>
+      <button class="tab-btn" data-tab="tester">🤖 লাইভ বট টেস্টার</button>
+      <button class="tab-btn" data-tab="orders">📋 অর্ডার ও বুকিং <span id="orderCountBadge" class="pill-count">0</span></button>
+      <button class="tab-btn" data-tab="settings">⚙️ সেটিংস ও Meta গাইড</button>
+    </nav>
+
+    <!-- TAB 1: Services & Stock -->
+    <section id="tab-services" class="tab-panel active">
+      <div class="panel-header">
+        <div>
+          <h2>সার্ভিস, কোর্স ও স্টক ম্যানেজার</h2>
+          <p class="muted">১-ক্লিকে চালু/বন্ধ করুন। কোনো সার্ভিস বন্ধ থাকলে বট নিজেই সেট করা বিকল্প সার্ভিস সাজেস্ট করবে।</p>
+        </div>
+        <button id="openAddServiceBtn" class="btn btn-primary">+ নতুন সার্ভিস/কোর্স</button>
+      </div>
+
+      <div id="categoryFilters" class="filter-bar"></div>
+      <div id="servicesGrid" class="cards-grid"></div>
+    </section>
+
+    <!-- TAB 2: Live Bot Tester -->
+    <section id="tab-tester" class="tab-panel">
+      <div class="tester-grid">
+        <!-- Messenger Simulator -->
+        <div class="card">
+          <div class="card-head-row">
+            <div>
+              <h2>💬 Messenger ইনবক্স টেস্টার</h2>
+              <p class="muted">Meta বা Gemini টোকেন ছাড়াই সাথে সাথে বাংলা/Banglish চ্যাট টেস্ট করুন।</p>
+            </div>
+            <button id="resetChatBtn" class="btn btn-ghost btn-sm">রিসেট</button>
+          </div>
+
+          <div class="quick-tests">
+            <button class="chip" data-quick-chat="মেনু দেখাও">📜 মেনু দেখাও</button>
+            <button class="chip" data-quick-chat="SPSS ডেটা অ্যানালাইসিস নেব">📊 SPSS বুকিং</button>
+            <button class="chip" data-quick-chat="Journal publication lagbe">🔄 বন্ধ সার্ভিস (বিকল্প)</button>
+            <button class="chip" data-quick-chat="ক্লাস কি অনলাইনে হয়?">❓ FAQ প্রশ্ন</button>
+            <button class="chip" data-quick-chat="নাম: রাফি আহমেদ, ফোন: 01712345678, বিশ্ববিদ্যালয়: ঢাকা বিশ্ববিদ্যালয় (CSE), সময়: আগামীকাল সন্ধ্যা ৭টা">✅ একসাথে তথ্য দিন</button>
+            <button class="chip" data-quick-chat="অ্যাডমিনের সাথে সরাসরি কথা বলব">🚨 হিউম্যান হ্যান্ডঅফ</button>
+          </div>
+
+          <div id="chatLog" class="chat-log"></div>
+
+          <form id="chatForm" class="chat-input-row">
+            <input id="chatInput" type="text" placeholder="বাংলা বা Banglish-এ মেসেজ লিখুন..." required />
+            <button type="submit" class="btn btn-primary">পাঠান</button>
+          </form>
+        </div>
+
+        <!-- Post Comment Simulator -->
+        <div class="card">
+          <h2>📣 পোস্ট কমেন্ট অটো-রিপ্লাই টেস্টার</h2>
+          <p class="muted">পাবলিক রিপ্লাই, ইনবক্সে Private Reply (মেনু) এবং স্প্যাম অটো-হাইড যাচাই করুন।</p>
+
+          <div class="quick-tests">
+            <button class="chip" data-quick-comment="Fee koto? Details please">💬 Fee koto?</button>
+            <button class="chip" data-quick-comment="SPSS course korte chai">📊 SPSS কমেন্ট</button>
+            <button class="chip" data-quick-comment="Journal publication lagbe">🔄 বন্ধ সার্ভিস কমেন্ট</button>
+            <button class="chip chip-danger" data-quick-comment="Fake scam page বাজে সার্ভিস">🚫 স্প্যাম/নেগেটিভ</button>
+          </div>
+
+          <form id="commentForm" class="chat-input-row">
+            <input id="commentInput" type="text" placeholder="একটি টেস্ট কমেন্ট লিখুন..." required />
+            <button type="submit" class="btn btn-primary">টেস্ট করুন</button>
+          </form>
+
+          <div id="commentResult" class="comment-result hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Orders / Bookings -->
+    <section id="tab-orders" class="tab-panel">
+      <div class="panel-header">
+        <div>
+          <h2>কনফার্ম হওয়া অর্ডার ও বুকিং</h2>
+          <p class="muted">বটের মাধ্যমে কনফার্ম হওয়া সব বুকিং এখানে জমা হবে। স্ট্যাটাস আপডেট করতে পারবেন।</p>
+        </div>
+        <button id="refreshOrdersBtn" class="btn btn-ghost">রিফ্রেশ</button>
+      </div>
+      <div id="ordersList" class="orders-list"></div>
+    </section>
+
+    <!-- TAB 4: Settings, FAQ & Meta Guide -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="settings-grid">
+        <!-- Page Settings -->
+        <div class="card">
+          <h2>🏪 পেজ ও বট সেটিংস</h2>
+          <form id="settingsForm" class="form-stack">
+            <label>পেজের নাম
+              <input name="pageName" type="text" required />
+            </label>
+            <label>ফেসবুক পেজ লিংক
+              <input name="pageUrl" type="url" />
+            </label>
+            <label>ফেসবুক Page ID / Username
+              <input name="pageId" type="text" />
+            </label>
+            <label>ব্যবসার ধরন / ক্যাটাগরি
+              <input name="businessCategory" type="text" />
+            </label>
+            <label>সার্ভিস এলাকা
+              <input name="serviceArea" type="text" />
+            </label>
+            <div class="form-row-2">
+              <label>অতিরিক্ত চার্জের নাম
+                <input name="serviceChargeLabel" type="text" />
+              </label>
+              <label>অতিরিক্ত চার্জ (টাকা)
+                <input name="serviceCharge" type="number" min="0" />
+              </label>
+            </div>
+            <label>পেমেন্ট তথ্য (bKash / Nagad)
+              <input name="paymentInfo" type="text" />
+            </label>
+            <div class="form-row-2">
+              <label>সাপোর্ট ফোন নম্বর
+                <input name="supportPhone" type="text" />
+              </label>
+              <label>অফিস সময়
+                <input name="officeHours" type="text" />
+              </label>
+            </div>
+            <label>ওয়েলকাম মেসেজ
+              <textarea name="welcomeGreeting" rows="2"></textarea>
+            </label>
+            <label>কমেন্ট অটো পাবলিক রিপ্লাই টেমপ্লেট
+              <textarea name="commentReplyTemplate" rows="2"></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary">সেটিংস সেভ করুন</button>
+          </form>
+        </div>
+
+        <!-- FAQ Manager + Meta Guide -->
+        <div class="stack-col">
+          <div class="card">
+            <h2>❓ কাস্টম FAQ (বটের জ্ঞান বাড়ান)</h2>
+            <p class="muted">নতুন প্রশ্ন-উত্তর যোগ করলে বট সাথে সাথেই সেগুলোর উত্তর দেওয়া শুরু করবে।</p>
+            <form id="faqForm" class="form-stack">
+              <input name="question" type="text" placeholder="প্রশ্ন (যেমন: ডিসকাউন্ট আছে কি?)" required />
+              <input name="keywords" type="text" placeholder="কীওয়ার্ড কমা দিয়ে (যেমন: discount, ডিসকাউন্ট, ছাড়)" required />
+              <textarea name="answer" rows="2" placeholder="উত্তর লিখুন..." required></textarea>
+              <button type="submit" class="btn btn-primary btn-sm">+ FAQ যোগ করুন</button>
+            </form>
+            <div id="faqList" class="faq-list"></div>
+          </div>
+
+          <div class="card">
+            <h2>🔗 Meta Webhook কানেক্ট গাইড (ধাপে ধাপে)</h2>
+            <div class="guide-box">
+              <div><strong>Callback URL:</strong> <code id="webhookUrlDisplay"></code></div>
+              <div><strong>Verify Token:</strong> <code id="verifyTokenDisplay"></code></div>
+            </div>
+            <ol class="guide-steps">
+              <li>প্রজেক্টটি <strong>Render</strong>-এ ডিপ্লয় করুন এবং <code>.env</code> / Environment Variables-এ <code>GEMINI_API_KEY</code>, <code>META_APP_SECRET</code>, <code>META_PAGE_ACCESS_TOKEN</code>, <code>META_VERIFY_TOKEN</code> সেট করুন।</li>
+              <li><strong>Meta for Developers</strong>-এ গিয়ে আপনার অ্যাপে <strong>Messenger</strong> ও <strong>Webhooks</strong> প্রোডাক্ট যোগ করুন।</li>
+              <li><strong>Callback URL</strong> হিসেবে <code>https://your-render-url.onrender.com/webhook</code> এবং উপরের <strong>Verify Token</strong> বসিয়ে <em>Verify and Save</em> ক্লিক করুন।</li>
+              <li><strong>UniResearch BD</strong> পেজ কানেক্ট করে <code>messages</code> এবং <code>feed</code> (কমেন্টের জন্য) ইভেন্ট Subscribe করুন।</li>
+              <li>অপশনাল: অটো SMS-এর জন্য <code>BULKSMSBD_API_KEY</code> ও মালিকের অ্যালার্টের জন্য <code>TELEGRAM_BOT_TOKEN</code> + <code>TELEGRAM_CHAT_ID</code> যোগ করুন।</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Add / Edit Service Modal -->
+  <div id="serviceModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="card-head-row">
+        <h3 id="serviceModalTitle">নতুন সার্ভিস/কোর্স</h3>
+        <button id="closeServiceModal" class="btn btn-ghost btn-sm">✕</button>
+      </div>
+      <form id="serviceForm" class="form-stack">
+        <input type="hidden" name="id" />
+        <label>বাংলা নাম *
+          <input name="banglaName" type="text" required placeholder="যেমন: থিসিস ও রিসার্চ পেপার মেন্টরশিপ" />
+        </label>
+        <label>ইংরেজি নাম
+          <input name="name" type="text" placeholder="e.g. Thesis Mentorship" />
+        </label>
+        <div class="form-row-2">
+          <label>ক্যাটাগরি
+            <input name="category" type="text" required placeholder="যেমন: রিসার্চ ও থিসিস" />
+          </label>
+          <label>ফি / দাম (টাকা) *
+            <input name="price" type="number" min="0" required />
+          </label>
+        </div>
+        <div class="form-row-2">
+          <label>সময়কাল / ডিউরেশন
+            <input name="duration" type="text" placeholder="যেমন: ৪ সপ্তাহ" />
+          </label>
+          <label>বিকল্প সার্ভিস (বন্ধ থাকলে)
+            <select name="alternativeId" id="alternativeSelect"></select>
+          </label>
+        </div>
+        <label>কীওয়ার্ড (কমা দিয়ে)
+          <input name="keywords" type="text" placeholder="thesis, থিসিস, paper" />
+        </label>
+        <label>সংক্ষিপ্ত বিবরণ
+          <textarea name="description" rows="2"></textarea>
+        </label>
+        <label class="checkbox-row">
+          <input name="inStock" type="checkbox" checked />
+          <span>বর্তমানে চালু (Available / In Stock)</span>
+        </label>
+        <button type="submit" class="btn btn-primary">সেভ করুন</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
