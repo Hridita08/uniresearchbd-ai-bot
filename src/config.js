@@ -1,45 +1,31 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
 
-export const ROOT_DIR = path.resolve(__dirname, '..');
+dotenv.config({ path: path.join(ROOT_DIR, '.env') });
 
 export function getConfig() {
   return {
+    rootDir: ROOT_DIR,
     port: Number(process.env.PORT || 3000),
-    nodeEnv: process.env.NODE_ENV || 'development',
     adminPin: (process.env.ADMIN_PIN || '').trim(),
-    dataFile: process.env.DATA_FILE || path.join(ROOT_DIR, 'data', 'store.json'),
-
     geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
     geminiModel: (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim(),
-
-    metaVerifyToken: (process.env.META_VERIFY_TOKEN || 'uniresearchbd_verify_2026').trim(),
-    metaAppSecret: (process.env.META_APP_SECRET || '').trim(),
-    metaPageAccessToken: (process.env.META_PAGE_ACCESS_TOKEN || '').trim(),
-    metaPageId: (process.env.META_PAGE_ID || 'uniresearchbd').trim(),
-    metaGraphVersion: (process.env.META_GRAPH_VERSION || 'v21.0').trim(),
-
-    bulkSmsApiKey: (process.env.BULKSMSBD_API_KEY || '').trim(),
-    bulkSmsSenderId: (process.env.BULKSMSBD_SENDER_ID || '').trim(),
-    bulkSmsEndpoint: (process.env.BULKSMSBD_ENDPOINT || 'http://bulksmsbd.net/api/smsapi').trim(),
-
+    fbVerifyToken: (process.env.FB_VERIFY_TOKEN || 'uniresearchbd_verify_token_2026').trim(),
+    fbPageAccessToken: (process.env.FB_PAGE_ACCESS_TOKEN || '').trim(),
+    fbAppSecret: (process.env.FB_APP_SECRET || '').trim(),
+    fbPageId: (process.env.FB_PAGE_ID || '61598208176249').trim(),
+    bulkSmsApiKey: (process.env.BULKSMS_API_KEY || '').trim(),
+    bulkSmsSenderId: (process.env.BULKSMS_SENDER_ID || '').trim(),
+    bulkSmsApiUrl: (process.env.BULKSMS_API_URL || 'http://bulksmsbd.net/api/smsapi').trim(),
     telegramBotToken: (process.env.TELEGRAM_BOT_TOKEN || '').trim(),
-    telegramChatId: (process.env.TELEGRAM_CHAT_ID || '').trim()
-  };
-}
-
-export function getIntegrationStatus() {
-  const cfg = getConfig();
-  return {
-    gemini: Boolean(cfg.geminiApiKey),
-    metaGraph: Boolean(cfg.metaPageAccessToken),
-    metaSignatureCheck: Boolean(cfg.metaAppSecret),
-    bulkSms: Boolean(cfg.bulkSmsApiKey && cfg.bulkSmsSenderId),
-    telegram: Boolean(cfg.telegramBotToken && cfg.telegramChatId),
-    adminPinEnabled: Boolean(cfg.adminPin)
+    telegramChatId: (process.env.TELEGRAM_CHAT_ID || '').trim(),
+    dataFile: process.env.DATA_FILE
+      ? path.resolve(process.env.DATA_FILE)
+      : path.join(ROOT_DIR, 'data', 'store.json')
   };
 }

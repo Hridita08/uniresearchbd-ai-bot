@@ -1,7 +1,7 @@
 {
   "name": "uniresearchbd-ai-bot",
   "version": "1.0.0",
-  "description": "UniResearch BD Facebook Page Bangla/Banglish AI Order & Consultation Automation Bot + Admin Dashboard",
+  "description": "UniResearch BD Bangla & Banglish AI Facebook Automation Bot and Admin Dashboard",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
@@ -9,12 +9,13 @@
     "dev": "node --watch src/server.js",
     "test": "node --test tests/smoke.test.js"
   },
-  "engines": {
-    "node": ">=18.18.0"
-  },
   "dependencies": {
-    "@google/genai": "^1.15.0",
+    "@google/genai": "^1.0.0",
+    "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }

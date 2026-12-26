@@ -1,362 +1,342 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { getConfig } from './config.js';
 
 export function createDefaultData() {
   return {
     settings: {
       pageName: 'UniResearch BD',
-      pageUrl: 'https://www.facebook.com/uniresearchbd',
-      pageId: 'uniresearchbd',
-      businessCategory: 'Academic Research, Thesis Support, Data Analysis & Research Courses',
-      serviceArea: 'সারা বাংলাদেশ (অনলাইন লাইভ + সাপোর্ট)',
-      serviceCharge: 0,
-      serviceChargeLabel: 'রেজিস্ট্রেশন / প্রসেসিং ফি',
-      paymentInfo: 'bKash / Nagad: 017XXXXXXXX (Send Money / Payment)',
-      supportPhone: '01700000000',
-      officeHours: 'প্রতিদিন সকাল ১০টা – রাত ১০টা',
-      welcomeGreeting:
-        'আসসালামু আলাইকুম! UniResearch BD-তে স্বাগতম। রিসার্চ পেপার, থিসিস, ডেটা অ্যানালাইসিস বা কোর্স—কোন বিষয়ে সাহায্য লাগবে বলুন?',
-      commentReplyTemplate:
-        'ধন্যবাদ! আপনার ইনবক্সে (Messenger) আমাদের সার্ভিস ও কোর্সের বিস্তারিত তালিকা পাঠিয়ে দেওয়া হয়েছে। অনুগ্রহ করে ইনবক্স চেক করুন।'
+      pageUrl: 'https://web.facebook.com/profile.php?id=61598208176249',
+      pageId: '61598208176249',
+      website: 'https://www.uniresearchbd.com',
+      businessCategory: 'একাডেমিক রিসার্চ, থিসিস আর্কাইভ, আইডিয়া ব্যাংক ও ডিজিটাল লাইব্রেরি',
+      deliveryArea: 'সারা বাংলাদেশ (অনলাইন ডেলিভারি / ঢাকা প্রিন্ট কপি)',
+      deliveryCharge: 0,
+      supportHours: 'সকাল ৯টা – রাত ১১টা (অনলাইন ২৪/৭)',
+      welcomeNote:
+        'আসসালামু আলাইকুম! UniResearch BD-তে স্বাগতম। বাংলাদেশের বিশ্ববিদ্যালয় শিক্ষার্থীদের জন্য থিসিস আর্কাইভ, রিসার্চ আইডিয়া ব্যাংক, ডিজিটাল লাইব্রেরি ও রিসার্চ সাপোর্ট পেতে মেসেজ করুন।'
     },
-    services: [
+    products: [
       {
-        id: 'srv-thesis-guide',
-        name: 'Thesis & Research Paper Mentorship',
-        banglaName: 'থিসিস ও রিসার্চ পেপার মেন্টরশিপ',
-        category: 'রিসার্চ ও থিসিস',
-        price: 3500,
-        duration: '৪ সপ্তাহ (১-অন-১ গাইডেন্স)',
+        id: 'thesis-archive-access',
+        name: 'থিসিস ও প্রজেক্ট আর্কাইভ অ্যাক্সেস',
+        aliases: ['thesis', 'archive', 'project', 'থিসিস', 'আর্কাইভ', 'প্রজেক্ট'],
+        category: 'থিসিস ও আর্কাইভ',
+        price: 200,
+        unit: 'প্যাক',
         inStock: true,
-        alternativeId: 'srv-proposal-review',
-        keywords: ['thesis', 'থিসিস', 'research paper', 'রিসার্চ পেপার', 'mentorship', 'paper'],
-        description: 'টপিক সিলেকশন, লিটারেচার রিভিউ, মেথডোলজি ও ড্রাফট রিভিউ সাপোর্ট।'
+        alternativeId: 'paper-collection-pack',
+        description: 'সরকারি, বেসরকারি ও ইঞ্জিনিয়ারিং বিশ্ববিদ্যালয়ের পূর্ববর্তী থিসিস ও প্রজেক্ট আর্কাইভ'
       },
       {
-        id: 'srv-proposal-review',
-        name: 'Research Proposal & Topic Clinic',
-        banglaName: 'রিসার্চ প্রপোজাল ও টপিক সিলেকশন',
-        category: 'রিসার্চ ও থিসিস',
-        price: 1500,
-        duration: '১ সপ্তাহ (২টি লাইভ সেশন)',
+        id: 'research-idea-pack',
+        name: 'রিসার্চ আইডিয়া ব্যাংক ও টপিক গাইড',
+        aliases: ['idea', 'topic', 'research idea', 'আইডিয়া', 'টপিক', 'রিসার্চ আইডিয়া'],
+        category: 'রিসার্চ আইডিয়া ও গাইড',
+        price: 150,
+        unit: 'প্যাক',
         inStock: true,
-        alternativeId: 'srv-thesis-guide',
-        keywords: ['proposal', 'প্রপোজাল', 'topic', 'টপিক'],
-        description: 'ইউনিক রিসার্চ টপিক বাছাই ও অ্যাপ্রুভাল-রেডি প্রপোজাল তৈরি।'
+        alternativeId: 'supervisor-proposal-template',
+        description: 'ডোমেইনভিত্তিক নতুন ও ইমপ্যাক্টফুল থিসিস/রিসার্চ টপিক সাজেশন'
       },
       {
-        id: 'srv-spss-data',
-        name: 'SPSS / R / Python Data Analysis Support',
-        banglaName: 'SPSS / R / Python ডেটা অ্যানালাইসিস',
-        category: 'ডেটা অ্যানালাইসিস',
-        price: 2500,
-        duration: '৩–৫ দিন',
+        id: 'supervisor-proposal-template',
+        name: 'থিসিস প্রপোজাল ও লিটারেচার রিভিউ টেমপ্লেট',
+        aliases: ['proposal', 'template', 'literature', 'প্রপোজাল', 'টেমপ্লেট'],
+        category: 'রিসার্চ আইডিয়া ও গাইড',
+        price: 120,
+        unit: 'প্যাক',
         inStock: true,
-        alternativeId: 'srv-data-course',
-        keywords: ['spss', 'data', 'analysis', 'python', 'r', 'ডেটা', 'অ্যানালাইসিস', 'স্ট্যাটিসটিক্স'],
-        description: 'সার্ভে/এক্সপেরিমেন্টাল ডেটা ক্লিনিং, স্ট্যাটিস্টিক্যাল টেস্ট, চার্ট ও রেজাল্ট ব্যাখ্যা।'
+        alternativeId: 'research-idea-pack',
+        description: 'সুপারভাইজার অ্যাপ্রুভাল-রেডি থিসিস প্রপোজাল ও রিভিউ গাইড'
       },
       {
-        id: 'srv-journal-pub',
-        name: 'Journal Publication & Formatting Support',
-        banglaName: 'জার্নাল পাবলিকেশন ও ফরম্যাটিং সাপোর্ট',
-        category: 'পাবলিকেশন',
-        price: 4000,
-        duration: '৭–১০ দিন',
+        id: 'similarity-check-report',
+        name: 'সিমিলার রিসার্চ ও ডুপ্লিকেশন চেক রিপোর্ট',
+        aliases: ['similar', 'duplication', 'similarity', 'সিমিলার', 'ডুপ্লিকেশন', 'চেক'],
+        category: 'রিসার্চ টুলস ও চেক',
+        price: 100,
+        unit: 'রিপোর্ট',
         inStock: false,
-        alternativeId: 'srv-plagiarism',
-        keywords: ['journal', 'publication', 'scopus', 'ieee', 'জার্নাল', 'পাবলিকেশন'],
-        description: 'সঠিক জার্নাল সিলেকশন, ম্যানুস্ক্রিপ্ট ফরম্যাটিং, রিভিউয়ার রেসপন্স গাইড।'
+        alternativeId: 'plagiarism-review-express',
+        description: 'আগের রিসার্চের সাথে মিল আছে কি না তা যাচাই করার রিপোর্ট'
       },
       {
-        id: 'srv-plagiarism',
-        name: 'Turnitin Plagiarism Check & Editing',
-        banglaName: 'টার্নিটিন প্লেজারিজম চেক ও এডিটিং',
-        category: 'পাবলিকেশন',
-        price: 800,
-        duration: '২৪ ঘণ্টার মধ্যে',
+        id: 'plagiarism-review-express',
+        name: 'এক্সপ্রেস রিসার্চ রিভিউ ও ডুপ্লিকেশন অডিট',
+        aliases: ['plagiarism', 'audit', 'express review', 'অডিট', 'রিভিউ'],
+        category: 'রিসার্চ টুলস ও চেক',
+        price: 120,
+        unit: 'রিপোর্ট',
         inStock: true,
-        alternativeId: 'srv-proposal-review',
-        keywords: ['turnitin', 'plagiarism', 'প্লেজারিজম', 'টার্নিটিন', 'editing', 'proofreading'],
-        description: 'অফিশিয়াল সিমিলারিটি রিপোর্ট + একাডেমিক প্যারাফ্রেজিং ও গ্রামার পলিশিং।'
+        alternativeId: 'similarity-check-report',
+        description: 'সিমিলার রিসার্চ চেকের দ্রুত ও বিস্তারিত বিকল্প সার্ভিস'
       },
       {
-        id: 'srv-data-course',
-        name: 'Research Methodology & SPSS Live Course',
-        banglaName: 'রিসার্চ মেথডোলজি ও SPSS লাইভ কোর্স',
-        category: 'কোর্স ও ওয়ার্কশপ',
-        price: 1800,
-        duration: '৬ সপ্তাহ (১২টি লাইভ ক্লাস + সার্টিফিকেট)',
+        id: 'digital-book-library',
+        name: 'ডিজিটাল একাডেমিক বুক লাইব্রেরি পাস',
+        aliases: ['book', 'library', 'ebook', 'বই', 'লাইব্রেরি', 'ডিজিটাল বুক'],
+        category: 'ডিজিটাল লাইব্রেরি ও পেপার',
+        price: 180,
+        unit: 'পাস',
         inStock: true,
-        alternativeId: 'srv-spss-data',
-        keywords: ['course', 'কোর্স', 'workshop', 'ওয়ার্কশপ', 'batch', 'ব্যাচ', 'methodology'],
-        description: 'জিরো থেকে রিসার্চ পেপার লেখা, রেফারেন্সিং (Mendeley/Zotero) ও SPSS হাতে-কলমে শেখা।'
-      }
-    ],
-    faqs: [
-      {
-        id: 'faq-online',
-        question: 'ক্লাস বা সাপোর্ট কি অনলাইনে হয়?',
-        keywords: ['online', 'offline', 'অনলাইন', 'অফলাইন', 'zoom', 'meet', 'কোথায়'],
-        answer: 'হ্যাঁ, আমাদের সব কোর্স ও ১-অন-১ মেন্টরশিপ সেশন Zoom / Google Meet-এ অনলাইনে হয়। প্রতিটি লাইভ ক্লাসের রেকর্ডও দেওয়া হয়।'
+        alternativeId: 'paper-collection-pack',
+        description: 'প্রয়োজনীয় একাডেমিক বই ও স্টাডি রিসোর্স অ্যাক্সেস'
       },
       {
-        id: 'faq-payment',
-        question: 'পেমেন্ট কীভাবে করতে হবে?',
-        keywords: ['payment', 'bkash', 'nagad', 'পেমেন্ট', 'বিকাশ', 'নগদ', 'কীভাবে টাকা', 'fee kivabe'],
-        answer: 'আপনি bKash বা Nagad-এর মাধ্যমে সহজেই ফি পরিশোধ করতে পারবেন। বুকিং কনফার্ম হলে আমরা অফিশিয়াল পেমেন্ট নম্বর পাঠিয়ে দেব।'
+        id: 'paper-collection-pack',
+        name: 'পাবলিশড রিসার্চ পেপার কালেকশন প্যাক',
+        aliases: ['paper', 'journal', 'collection', 'পেপার', 'জার্নাল'],
+        category: 'ডিজিটাল লাইব্রেরি ও পেপার',
+        price: 100,
+        unit: 'প্যাক',
+        inStock: true,
+        alternativeId: 'digital-book-library',
+        description: 'বিশ্ববিদ্যালয় ও বিভাগ অনুযায়ী পাবলিশড রিসার্চ পেপার কালেকশন'
       },
       {
-        id: 'faq-certificate',
-        question: 'কোর্স শেষে কি সার্টিফিকেট দেওয়া হয়?',
-        keywords: ['certificate', 'সার্টিফিকেট', 'সনদ'],
-        answer: 'হ্যাঁ, আমাদের প্রতিটি কোর্স ও ওয়ার্কশপ সফলভাবে শেষ করলে ভেরিফায়েড ডিজিটাল সার্টিফিকেট প্রদান করা হয়।'
+        id: 'thesis-formatting-latex',
+        name: 'থিসিস ফরম্যাটিং ও LaTeX/Word সেটআপ',
+        aliases: ['latex', 'formatting', 'word', 'ফরম্যাটিং', 'ল্যাটেক'],
+        category: 'রিসার্চ টুলস ও চেক',
+        price: 350,
+        unit: 'সার্ভিস',
+        inStock: true,
+        alternativeId: 'supervisor-proposal-template',
+        description: 'বিশ্ববিদ্যালয়ের গাইডলাইন অনুযায়ী সম্পূর্ণ থিসিস ফরম্যাটিং'
       },
       {
-        id: 'faq-beginner',
-        question: 'আমি একদম নতুন, আগে কখনো রিসার্চ করিনি—আমি কি করতে পারব?',
-        keywords: ['beginner', 'নতুন', 'new', 'পারব', 'শুরু', 'zero'],
-        answer: 'অবশ্যই পারবেন! আমাদের কোর্স ও মেন্টরশিপ একদম বেসিক (জিরো লেভেল) থেকে সাজানো, যাতে যেকোনো ডিপার্টমেন্টের স্টুডেন্ট সহজেই শিখতে পারেন।'
+        id: 'student-publish-assist',
+        name: 'স্টুডেন্ট রিসার্চ পাবলিশ ও ভেরিফিকেশন সাপোর্ট',
+        aliases: ['publish', 'contribution', 'verify', 'পাবলিশ', 'সাবমিশন'],
+        category: 'থিসিস ও আর্কাইভ',
+        price: 250,
+        unit: 'সার্ভিস',
+        inStock: true,
+        alternativeId: 'thesis-archive-access',
+        description: 'শিক্ষার্থীদের রিসার্চ ওয়ার্ক ভেরিফাই ও UniResearch BD-তে পাবলিশ সাপোর্ট'
+      },
+      {
+        id: 'complete-research-bundle',
+        name: 'কমপ্লিট থিসিস ও রিসার্চ স্টার্টার বান্ডেল',
+        aliases: ['bundle', 'starter', 'all in one', 'বান্ডেল', 'কমপ্লিট'],
+        category: 'রিসার্চ আইডিয়া ও গাইড',
+        price: 500,
+        unit: 'বান্ডেল',
+        inStock: true,
+        alternativeId: 'thesis-archive-access',
+        description: 'আর্কাইভ অ্যাক্সেস + আইডিয়া ব্যাংক + ডিজিটাল লাইব্রেরি + প্রপোজাল গাইড'
       }
     ],
     orders: [],
-    conversations: {},
+    sessions: {},
     logs: []
   };
 }
 
-class JsonStore {
-  constructor() {
-    this.cache = null;
+export class JsonStore {
+  constructor(filePath) {
+    this.filePath = filePath;
+    this.ensureFile();
   }
 
-  getFilePath() {
-    return getConfig().dataFile;
-  }
-
-  ensureLoaded() {
-    const filePath = this.getFilePath();
-    if (this.cache && this.loadedPath === filePath) {
-      return this.cache;
-    }
-
-    const dir = path.dirname(filePath);
+  ensureFile() {
+    const dir = path.dirname(this.filePath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-
-    if (!fs.existsSync(filePath)) {
-      this.cache = createDefaultData();
-      this.loadedPath = filePath;
-      this.save();
-      return this.cache;
+    if (!fs.existsSync(this.filePath)) {
+      this.writeData(createDefaultData());
     }
-
-    const raw = fs.readFileSync(filePath, 'utf8');
-    const parsed = JSON.parse(raw);
-    const defaults = createDefaultData();
-
-    this.cache = {
-      settings: { ...defaults.settings, ...(parsed.settings || {}) },
-      services: Array.isArray(parsed.services) ? parsed.services : defaults.services,
-      faqs: Array.isArray(parsed.faqs) ? parsed.faqs : defaults.faqs,
-      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
-      conversations: parsed.conversations && typeof parsed.conversations === 'object' ? parsed.conversations : {},
-      logs: Array.isArray(parsed.logs) ? parsed.logs : []
-    };
-    this.loadedPath = filePath;
-    return this.cache;
   }
 
-  save() {
-    const filePath = this.getFilePath();
-    const dir = path.dirname(filePath);
+  readData() {
+    this.ensureFile();
+    const raw = fs.readFileSync(this.filePath, 'utf8');
+    try {
+      const parsed = JSON.parse(raw);
+      const defaults = createDefaultData();
+      return {
+        settings: { ...defaults.settings, ...(parsed.settings || {}) },
+        products: Array.isArray(parsed.products) ? parsed.products : defaults.products,
+        orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+        sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+        logs: Array.isArray(parsed.logs) ? parsed.logs : []
+      };
+    } catch {
+      const defaults = createDefaultData();
+      this.writeData(defaults);
+      return defaults;
+    }
+  }
+
+  writeData(data) {
+    const dir = path.dirname(this.filePath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    const tmpPath = `${filePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(this.cache, null, 2), 'utf8');
-    fs.renameSync(tmpPath, filePath);
-  }
-
-  resetCache() {
-    this.cache = null;
-    this.loadedPath = null;
-  }
-
-  getAll() {
-    return this.ensureLoaded();
+    fs.writeFileSync(this.filePath, JSON.stringify(data, null, 2), 'utf8');
   }
 
   getSettings() {
-    return this.ensureLoaded().settings;
+    return this.readData().settings;
   }
 
   updateSettings(patch) {
-    const data = this.ensureLoaded();
+    const data = this.readData();
     data.settings = {
       ...data.settings,
       ...patch,
-      serviceCharge:
-        patch.serviceCharge !== undefined ? Math.max(0, Number(patch.serviceCharge) || 0) : data.settings.serviceCharge
+      deliveryCharge:
+        patch.deliveryCharge !== undefined
+          ? Math.max(0, Number(patch.deliveryCharge) || 0)
+          : data.settings.deliveryCharge
     };
-    this.save();
+    this.writeData(data);
     return data.settings;
   }
 
-  listServices() {
-    return this.ensureLoaded().services;
+  listProducts() {
+    return this.readData().products;
   }
 
-  getServiceById(id) {
-    return this.ensureLoaded().services.find((s) => s.id === id) || null;
+  getProduct(id) {
+    return this.readData().products.find((p) => p.id === id) || null;
   }
 
-  addService(input) {
-    const data = this.ensureLoaded();
-    const id = input.id || `srv-${crypto.randomBytes(4).toString('hex')}`;
-    const keywords = Array.isArray(input.keywords)
-      ? input.keywords
-      : String(input.keywords || '')
+  createProduct(input) {
+    const data = this.readData();
+    const slugBase = String(input.name || 'item')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const id = input.id || `${slugBase || 'item'}-${crypto.randomBytes(2).toString('hex')}`;
+    const aliases = Array.isArray(input.aliases)
+      ? input.aliases
+      : String(input.aliases || '')
           .split(',')
-          .map((k) => k.trim())
+          .map((s) => s.trim())
           .filter(Boolean);
 
-    const service = {
+    const product = {
       id,
-      name: String(input.name || input.banglaName || 'নতুন সার্ভিস').trim(),
-      banglaName: String(input.banglaName || input.name || 'নতুন সার্ভিস').trim(),
+      name: String(input.name || '').trim(),
+      aliases,
       category: String(input.category || 'অন্যান্য').trim(),
       price: Math.max(0, Number(input.price) || 0),
-      duration: String(input.duration || 'আলোচনা সাপেক্ষে').trim(),
-      inStock: input.inStock !== undefined ? Boolean(input.inStock) : true,
+      unit: String(input.unit || 'প্যাক').trim(),
+      inStock: input.inStock !== false,
       alternativeId: input.alternativeId ? String(input.alternativeId).trim() : '',
-      keywords,
       description: String(input.description || '').trim()
     };
 
-    data.services.push(service);
-    this.save();
-    return service;
+    data.products.push(product);
+    this.writeData(data);
+    return product;
   }
 
-  updateService(id, patch) {
-    const data = this.ensureLoaded();
-    const idx = data.services.findIndex((s) => s.id === id);
+  updateProduct(id, patch) {
+    const data = this.readData();
+    const idx = data.products.findIndex((p) => p.id === id);
     if (idx === -1) return null;
 
-    const current = data.services[idx];
-    const next = { ...current };
+    const existing = data.products[idx];
+    const aliases =
+      patch.aliases === undefined
+        ? existing.aliases
+        : Array.isArray(patch.aliases)
+          ? patch.aliases
+          : String(patch.aliases)
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
 
-    if (patch.name !== undefined) next.name = String(patch.name).trim();
-    if (patch.banglaName !== undefined) next.banglaName = String(patch.banglaName).trim();
-    if (patch.category !== undefined) next.category = String(patch.category).trim();
-    if (patch.price !== undefined) next.price = Math.max(0, Number(patch.price) || 0);
-    if (patch.duration !== undefined) next.duration = String(patch.duration).trim();
-    if (patch.inStock !== undefined) next.inStock = Boolean(patch.inStock);
-    if (patch.alternativeId !== undefined) next.alternativeId = String(patch.alternativeId || '').trim();
-    if (patch.description !== undefined) next.description = String(patch.description).trim();
-    if (patch.keywords !== undefined) {
-      next.keywords = Array.isArray(patch.keywords)
-        ? patch.keywords
-        : String(patch.keywords || '')
-            .split(',')
-            .map((k) => k.trim())
-            .filter(Boolean);
-    }
-
-    data.services[idx] = next;
-    this.save();
-    return next;
-  }
-
-  deleteService(id) {
-    const data = this.ensureLoaded();
-    const idx = data.services.findIndex((s) => s.id === id);
-    if (idx === -1) return false;
-    data.services.splice(idx, 1);
-    for (const srv of data.services) {
-      if (srv.alternativeId === id) srv.alternativeId = '';
-    }
-    this.save();
-    return true;
-  }
-
-  listFaqs() {
-    return this.ensureLoaded().faqs;
-  }
-
-  addFaq(input) {
-    const data = this.ensureLoaded();
-    const faq = {
-      id: `faq-${crypto.randomBytes(4).toString('hex')}`,
-      question: String(input.question || '').trim(),
-      answer: String(input.answer || '').trim(),
-      keywords: Array.isArray(input.keywords)
-        ? input.keywords
-        : String(input.keywords || '')
-            .split(',')
-            .map((k) => k.trim())
-            .filter(Boolean)
+    const updated = {
+      ...existing,
+      ...(patch.name !== undefined ? { name: String(patch.name).trim() } : {}),
+      ...(patch.category !== undefined ? { category: String(patch.category).trim() } : {}),
+      ...(patch.price !== undefined ? { price: Math.max(0, Number(patch.price) || 0) } : {}),
+      ...(patch.unit !== undefined ? { unit: String(patch.unit).trim() } : {}),
+      ...(patch.inStock !== undefined ? { inStock: Boolean(patch.inStock) } : {}),
+      ...(patch.alternativeId !== undefined
+        ? { alternativeId: String(patch.alternativeId || '').trim() }
+        : {}),
+      ...(patch.description !== undefined ? { description: String(patch.description).trim() } : {}),
+      aliases
     };
-    data.faqs.push(faq);
-    this.save();
-    return faq;
+
+    data.products[idx] = updated;
+    this.writeData(data);
+    return updated;
   }
 
-  deleteFaq(id) {
-    const data = this.ensureLoaded();
-    const idx = data.faqs.findIndex((f) => f.id === id);
+  toggleProductStock(id, inStock) {
+    const product = this.getProduct(id);
+    if (!product) return null;
+    const nextState = typeof inStock === 'boolean' ? inStock : !product.inStock;
+    return this.updateProduct(id, { inStock: nextState });
+  }
+
+  deleteProduct(id) {
+    const data = this.readData();
+    const idx = data.products.findIndex((p) => p.id === id);
     if (idx === -1) return false;
-    data.faqs.splice(idx, 1);
-    this.save();
+    data.products.splice(idx, 1);
+    for (const p of data.products) {
+      if (p.alternativeId === id) {
+        p.alternativeId = '';
+      }
+    }
+    this.writeData(data);
     return true;
   }
 
   listOrders() {
-    return this.ensureLoaded().orders;
+    return this.readData().orders;
   }
 
-  addOrder(orderInput) {
-    const data = this.ensureLoaded();
-    const orderNumber = `URB-${String(data.orders.length + 101).padStart(4, '0')}`;
+  createOrder(orderInput) {
+    const data = this.readData();
+    const orderNumber = `UR-${String(data.orders.length + 1001)}`;
     const order = {
-      id: `ord-${crypto.randomBytes(4).toString('hex')}`,
-      orderNumber,
+      id: orderNumber,
       senderId: orderInput.senderId || 'web-tester',
-      customerName: orderInput.customerName || 'অজানা কাস্টমার',
-      phone: orderInput.phone || '',
-      address: orderInput.address || '',
-      deliveryTime: orderInput.deliveryTime || 'যত দ্রুত সম্ভব',
-      items: Array.isArray(orderInput.items) ? orderInput.items : [],
+      customerName: orderInput.customerName,
+      phone: orderInput.phone,
+      address: orderInput.address,
+      deliveryTime: orderInput.deliveryTime,
+      items: orderInput.items,
       subtotal: Number(orderInput.subtotal) || 0,
-      serviceCharge: Number(orderInput.serviceCharge) || 0,
+      deliveryCharge: Number(orderInput.deliveryCharge) || 0,
       total: Number(orderInput.total) || 0,
-      status: 'confirmed',
-      notes: orderInput.notes || '',
+      status: 'Pending',
+      source: orderInput.source || 'messenger',
       createdAt: new Date().toISOString()
     };
     data.orders.unshift(order);
-    this.save();
+    this.writeData(data);
     return order;
   }
 
   updateOrderStatus(id, status) {
-    const data = this.ensureLoaded();
-    const order = data.orders.find((o) => o.id === id);
-    if (!order) return null;
-    order.status = status;
-    order.updatedAt = new Date().toISOString();
-    this.save();
-    return order;
+    const allowed = ['Pending', 'Confirmed', 'On the Way', 'Delivered', 'Cancelled'];
+    if (!allowed.includes(status)) return null;
+    const data = this.readData();
+    const idx = data.orders.findIndex((o) => o.id === id);
+    if (idx === -1) return null;
+    data.orders[idx] = {
+      ...data.orders[idx],
+      status,
+      updatedAt: new Date().toISOString()
+    };
+    this.writeData(data);
+    return data.orders[idx];
   }
 
-  getConversation(senderId) {
-    const data = this.ensureLoaded();
-    if (!data.conversations[senderId]) {
-      data.conversations[senderId] = {
+  getSession(senderId) {
+    const data = this.readData();
+    return (
+      data.sessions[senderId] || {
         senderId,
         history: [],
         draft: {
@@ -368,47 +348,43 @@ class JsonStore {
         },
         handoffRequested: false,
         updatedAt: new Date().toISOString()
-      };
-      this.save();
-    }
-    return data.conversations[senderId];
+      }
+    );
   }
 
-  saveConversation(senderId, conv) {
-    const data = this.ensureLoaded();
-    conv.updatedAt = new Date().toISOString();
-    if (conv.history.length > 24) {
-      conv.history = conv.history.slice(-24);
-    }
-    data.conversations[senderId] = conv;
-    this.save();
-    return conv;
+  saveSession(senderId, session) {
+    const data = this.readData();
+    data.sessions[senderId] = {
+      ...session,
+      history: (session.history || []).slice(-16),
+      updatedAt: new Date().toISOString()
+    };
+    this.writeData(data);
+    return data.sessions[senderId];
   }
 
-  resetConversation(senderId) {
-    const data = this.ensureLoaded();
-    delete data.conversations[senderId];
-    this.save();
+  resetSession(senderId) {
+    const data = this.readData();
+    delete data.sessions[senderId];
+    this.writeData(data);
   }
 
-  addLog(type, message, meta = {}) {
-    const data = this.ensureLoaded();
-    data.logs.unshift({
-      id: `log-${crypto.randomBytes(3).toString('hex')}`,
+  appendLog(type, summary, meta = {}) {
+    const data = this.readData();
+    const entry = {
+      id: crypto.randomBytes(4).toString('hex'),
       type,
-      message,
+      summary,
       meta,
-      at: new Date().toISOString()
-    });
-    if (data.logs.length > 100) {
-      data.logs = data.logs.slice(0, 100);
-    }
-    this.save();
+      createdAt: new Date().toISOString()
+    };
+    data.logs.unshift(entry);
+    data.logs = data.logs.slice(0, 50);
+    this.writeData(data);
+    return entry;
   }
 
   listLogs() {
-    return this.ensureLoaded().logs;
+    return this.readData().logs;
   }
 }
-
-export const store = new JsonStore();

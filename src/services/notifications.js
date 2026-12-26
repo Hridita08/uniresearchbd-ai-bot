@@ -1,95 +1,91 @@
-import { getConfig } from '../config.js';
-import { store } from '../store.js';
-
-export async function sendCustomerSms(phone, message) {
-  const cfg = getConfig();
-  if (!phone) {
-    return { sent: false, mode: 'skipped', reason: 'missing_phone' };
-  }
-
-  if (!cfg.bulkSmsApiKey || !cfg.bulkSmsSenderId) {
-    store.addLog('sms_safe_log', `[SAFE MODE SMS] To ${phone}: ${message}`, { phone });
-    return { sent: false, mode: 'safe_log', phone, message };
+export async function sendCustomerSms({ config, store, phone, message }) {
+  if (!config.bulkSmsApiKey || !config.bulkSmsSenderId) {
+    const result = {
+      channel: 'sms',
+      mode: 'safe_log',
+      sent: false,
+      to: phone,
+      message
+    };
+    store.appendLog('sms', `[SAFE LOG] SMS to ${phone}`, result);
+    return result;
   }
 
   try {
-    const params = new URLSearchParams({
-      api_key: cfg.bulkSmsApiKey,
-      type: 'text',
-      number: phone,
-      senderid: cfg.bulkSmsSenderId,
-      message
-    });
-    const url = `${cfg.bulkSmsEndpoint}?${params.toString()}`;
-    const res = await fetch(url, { method: 'GET' });
-    const text = await res.text();
-    store.addLog('sms_sent', `SMS sent to ${phone}`, { status: res.status, response: text.slice(0, 200) });
-    return { sent: res.ok, mode: 'live', status: res.status, response: text };
-  } catch (err) {
-    store.addLog('sms_error', `SMS failed for ${phone}: ${err.message}`, { phone });
-    return { sent: false, mode: 'error', error: err.message };
+    const url = new URL(config.bulkSmsApiUrl);
+    url.searchParams.set('api_key', config.bulkSmsApiKey);
+    url.searchParams.set('type', 'text');
+    url.searchParams.set('number', phone);
+    url.searchParams.set('senderid', config.bulkSmsSenderId);
+    url.searchParams.set('message', message);
+
+    const response = await fetch(url.toString(), { method: 'GET' });
+    const bodyText = await response.text();
+    const result = {
+      channel: 'sms',
+      mode: 'live',
+      sent: response.ok,
+      to: phone,
+      status: response.status,
+      providerResponse: bodyText.slice(0, 300)
+    };
+    store.appendLog('sms', `SMS sent to ${phone} (${response.status})`, result);
+    return result;
+  } catch (error) {
+    const result = {
+      channel: 'sms',
+      mode: 'live_error',
+      sent: false,
+      to: phone,
+      error: error.message
+    };
+    store.appendLog('sms', `SMS failed for ${phone}: ${error.message}`, result);
+    return result;
   }
 }
 
-export async function sendTelegramAlert(text, meta = {}) {
-  const cfg = getConfig();
-  if (!cfg.telegramBotToken || !cfg.telegramChatId) {
-    store.addLog('telegram_safe_log', `[SAFE MODE TELEGRAM] ${text}`, meta);
-    return { sent: false, mode: 'safe_log', text };
+export async function sendOwnerTelegramAlert({ config, store, title, details }) {
+  const text = `🔔 ${title}\n\n${details}`;
+
+  if (!config.telegramBotToken || !config.telegramChatId) {
+    const result = {
+      channel: 'telegram',
+      mode: 'safe_log',
+      sent: false,
+      text
+    };
+    store.appendLog('telegram', `[SAFE LOG] ${title}`, result);
+    return result;
   }
 
   try {
-    const url = `https://api.telegram.org/bot${cfg.telegramBotToken}/sendMessage`;
-    const res = await fetch(url, {
+    const apiUrl = `https://api.telegram.org/bot${config.telegramBotToken}/sendMessage`;
+    const response = await fetch(apiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        chat_id: cfg.telegramChatId,
+        chat_id: config.telegramChatId,
         text
       })
     });
-    const body = await res.json().catch(() => ({}));
-    store.addLog('telegram_sent', 'Telegram alert sent', { ok: res.ok, meta });
-    return { sent: res.ok, mode: 'live', response: body };
-  } catch (err) {
-    store.addLog('telegram_error', `Telegram failed: ${err.message}`, meta);
-    return { sent: false, mode: 'error', error: err.message };
+    const bodyText = await response.text();
+    const result = {
+      channel: 'telegram',
+      mode: 'live',
+      sent: response.ok,
+      status: response.status,
+      providerResponse: bodyText.slice(0, 300)
+    };
+    store.appendLog('telegram', `Telegram alert: ${title}`, result);
+    return result;
+  } catch (error) {
+    const result = {
+      channel: 'telegram',
+      mode: 'live_error',
+      sent: false,
+      error: error.message
+    };
+    store.appendLog('telegram', `Telegram failed: ${error.message}`, result);
+    return result;
   }
-}
-
-export async function notifyOrderConfirmed(order, settings) {
-  const itemSummary = order.items.map((i) => `${i.name} x${i.qty}`).join(', ');
-  const smsText =
-    `${settings.pageName}: আপনার অর্ডার/বুকিং (${order.orderNumber}) কনফার্ম হয়েছে! ` +
-    `সার্ভিস: ${itemSummary}। মোট: ${order.total} টাকা। যোগাযোগ: ${settings.supportPhone}`;
-
-  const tgText =
-    `🎉 নতুন কনফার্মড বুকিং/অর্ডার (${order.orderNumber})\n` +
-    `পেজ: ${settings.pageName}\n` +
-    `নাম: ${order.customerName}\n` +
-    `মোবাইল: ${order.phone}\n` +
-    `বিশ্ববিদ্যালয়/ঠিকানা: ${order.address}\n` +
-    `সময়/ডেডলাইন: ${order.deliveryTime}\n` +
-    `সার্ভিস: ${itemSummary}\n` +
-    `মোট বিল: ${order.total} টাকা`;
-
-  const [sms, telegram] = await Promise.all([
-    sendCustomerSms(order.phone, smsText),
-    sendTelegramAlert(tgText, { orderNumber: order.orderNumber })
-  ]);
-
-  return { sms, telegram };
-}
-
-export async function notifyHumanHandoff({ senderId, userMessage, customerName, phone, reason }) {
-  const settings = store.getSettings();
-  const tgText =
-    `🚨 হিউম্যান হ্যান্ডঅফ অ্যালার্ট (${settings.pageName})\n` +
-    `Sender ID: ${senderId}\n` +
-    (customerName ? `নাম: ${customerName}\n` : '') +
-    (phone ? `মোবাইল: ${phone}\n` : '') +
-    `কারণ: ${reason || 'কাস্টমার অ্যাডমিনের সাথে কথা বলতে চান'}\n` +
-    `মেসেজ: "${userMessage}"`;
-
-  return sendTelegramAlert(tgText, { type: 'handoff', senderId });
 }

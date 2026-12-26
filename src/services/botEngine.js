@@ -1,6 +1,5 @@
-import { store } from '../store.js';
-import { generateGeminiReply } from './gemini.js';
-import { notifyHumanHandoff, notifyOrderConfirmed } from './notifications.js';
+import { GoogleGenAI } from '@google/genai';
+import { sendCustomerSms, sendOwnerTelegramAlert } from './notifications.js';
 
 const BANGLA_DIGITS = {
   '০': '0',
@@ -15,491 +14,478 @@ const BANGLA_DIGITS = {
   '৯': '9'
 };
 
-const SPAM_OR_NEGATIVE_PATTERNS = [
-  /\bscam\b/i,
-  /\bfraud\b/i,
-  /\bfake\b/i,
-  /\bcheat\b/i,
-  /\bworst\b/i,
-  /\bbetting\b/i,
-  /\bcasino\b/i,
-  /\bspam\b/i,
-  /বাটপার/,
-  /প্রতারক/,
-  /ফালতু/,
-  /বাজে সার্ভিস/,
-  /ধোঁকা/,
-  /ভুয়া/,
-  /https?:\/\/\S+/i
-];
-
-const HANDOFF_PATTERNS = [
-  /অ্যাডমিন/,
-  /এডমিন/,
-  /মেন্টর/,
-  /\badmin\b/i,
-  /\bhuman\b/i,
-  /\bagent\b/i,
-  /\bmentor\b/i,
-  /সরাসরি কথা/,
-  /ফোন দিন/,
-  /call me/i,
-  /custom project/i,
-  /কাস্টম প্রজেক্ট/,
-  /ডিসকাউন্ট/,
-  /discount/i
-];
-
 export function normalizeDigits(text = '') {
   return String(text).replace(/[০-৯]/g, (d) => BANGLA_DIGITS[d] || d);
 }
 
-export function extractBangladeshPhone(text = '') {
-  const normalized = normalizeDigits(text).replace(/[\s-]/g, '');
-  const match = normalized.match(/(?:\+?88)?(01[3-9]\d{8})/);
-  return match ? match[1] : '';
-}
+const SPAM_PATTERNS = [
+  /\b(scam|fraud|fake|cheat|spam|bot|trash|worst|useless|horrible)\b/i,
+  /\b(baje|faltu|vuya|bhuya|batpar|chor|thok|dhoka|protharona)\b/i,
+  /(ভুয়া|বাজে|ফালতু|প্রতারণা|ধোঁকা|বাটপার|চোর|স্ক্যাম|ফেক)/i,
+  /(https?:\/\/|bit\.ly|tinyurl|earn\s+money|free\s+cash|loan\s+offer|whatsapp\s*\+?\d{8,})/i
+];
 
 export function isSpamOrNegativeComment(text = '') {
-  return SPAM_OR_NEGATIVE_PATTERNS.some((re) => re.test(String(text || '')));
+  const cleaned = String(text || '').trim();
+  if (!cleaned) return false;
+  return SPAM_PATTERNS.some((re) => re.test(cleaned));
 }
 
-export function isHandoffIntent(text = '') {
-  return HANDOFF_PATTERNS.some((re) => re.test(String(text || '')));
-}
+export function formatMenuText(store) {
+  const settings = store.getSettings();
+  const products = store.listProducts().filter((p) => p.inStock);
+  if (products.length === 0) {
+    return `${settings.pageName}-এ এই মুহূর্তে সব সার্ভিস/প্যাক সাময়িকভাবে বন্ধ আছে। দ্রুত আপডেট করা হবে, অনুগ্রহ করে একটু পর চেষ্টা করুন।`;
+  }
 
-export function buildServiceMenuText(services, settings) {
-  const available = services.filter((s) => s.inStock);
-  const lines = available.map(
-    (s, i) => `${i + 1}. ${s.banglaName} (${s.name}) — ${s.price} টাকা [${s.duration}]`
+  const byCat = new Map();
+  for (const p of products) {
+    if (!byCat.has(p.category)) byCat.set(p.category, []);
+    byCat.get(p.category).push(p);
+  }
+
+  const lines = [`🎓 ${settings.pageName} — অ্যাভেইলেবল রিসার্চ সার্ভিস ও প্যাক:`];
+  for (const [cat, items] of byCat.entries()) {
+    lines.push(`\n📌 ${cat}:`);
+    for (const item of items) {
+      lines.push(`• ${item.name} — ${item.price} টাকা / ${item.unit}`);
+    }
+  }
+  lines.push(`\n🌐 ওয়েবসাইট: ${settings.website || 'https://www.uniresearchbd.com'}`);
+  lines.push(`🚚 ডেলিভারি: ${settings.deliveryArea} (চার্জ: ${settings.deliveryCharge} টাকা)`);
+  lines.push(
+    `\nঅর্ডার বা রিকোয়েস্ট করতে সার্ভিসের নাম এবং আপনার নাম, ১১ ডিজিটের মোবাইল নম্বর, বিশ্ববিদ্যালয়/ঠিকানা ও ডেলিভারি সময় লিখে পাঠান।`
   );
-  const chargeNote =
-    settings.serviceCharge > 0
-      ? `\n• ${settings.serviceChargeLabel}: ${settings.serviceCharge} টাকা`
-      : '';
-
-  return (
-    `আসসালামু আলাইকুম! ${settings.pageName}-এর চালু সার্ভিস ও কোর্সসমূহ:\n\n` +
-    (lines.length ? lines.join('\n') : 'বর্তমানে কোনো সার্ভিস চালু নেই।') +
-    `${chargeNote}\n\n` +
-    `যেকোনো সার্ভিস/কোর্স নিতে চাইলে তার নাম লিখুন, অথবা বিস্তারিত জানতে প্রশ্ন করুন!`
-  );
+  return lines.join('\n');
 }
 
-function findMatchingServices(text, services) {
-  const lower = normalizeDigits(text).toLowerCase();
+export function evaluateComment({ store, commentId, message, senderName = 'শিক্ষার্থী' }) {
+  const settings = store.getSettings();
+  if (isSpamOrNegativeComment(message)) {
+    return {
+      commentId,
+      isSpam: true,
+      action: 'hide',
+      reason: 'নেগেটিভ বা স্প্যাম কমেন্ট শনাক্ত হয়েছে',
+      publicReply: null,
+      privateReply: null
+    };
+  }
+
+  const publicReply = `ধন্যবাদ ${senderName}! 🎓 ${settings.pageName}-এ কমেন্ট করার জন্য কৃতজ্ঞতা। বিস্তারিত সার্ভিস তালিকা ও তথ্য আপনার ইনবক্সে (Messenger) পাঠিয়ে দেওয়া হয়েছে — অনুগ্রহ করে চেক করুন! 😊`;
+  const privateReply = `আসসালামু আলাইকুম ${senderName}! 👋\nআপনার কমেন্টের জন্য ধন্যবাদ।\n\n${formatMenuText(store)}`;
+
+  return {
+    commentId,
+    isSpam: false,
+    action: 'reply_and_private_reply',
+    reason: 'স্বাভাবিক কমেন্ট',
+    publicReply,
+    privateReply
+  };
+}
+
+function findMatchingProducts(text, products) {
+  const normalized = normalizeDigits(text).toLowerCase();
   const matched = [];
-  for (const srv of services) {
-    const tokens = [srv.name, srv.banglaName, ...(srv.keywords || [])]
-      .filter(Boolean)
-      .map((t) => t.toLowerCase());
-    if (tokens.some((tok) => tok.length >= 2 && lower.includes(tok))) {
-      matched.push(srv);
+
+  for (const product of products) {
+    const terms = [
+      product.id.toLowerCase(),
+      product.name.toLowerCase(),
+      ...(product.aliases || []).map((a) => a.toLowerCase())
+    ].filter((t) => t.length >= 2);
+
+    const hit = terms.find((term) => normalized.includes(term));
+    if (hit) {
+      const escaped = hit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const afterRe = new RegExp(`${escaped}[^0-9\\n]{0,12}(\\d{1,2})`, 'i');
+      const beforeRe = new RegExp(`(\\d{1,2})[^0-9\\n]{0,12}${escaped}`, 'i');
+      const mAfter = normalized.match(afterRe);
+      const mBefore = normalized.match(beforeRe);
+      let qty = 1;
+      if (mBefore && Number(mBefore[1]) >= 1 && Number(mBefore[1]) <= 20) {
+        qty = Number(mBefore[1]);
+      } else if (mAfter && Number(mAfter[1]) >= 1 && Number(mAfter[1]) <= 20) {
+        qty = Number(mAfter[1]);
+      }
+      matched.push({ product, qty });
     }
   }
   return matched;
 }
 
-function findMatchingFaq(text, faqs) {
-  const lower = normalizeDigits(text).toLowerCase();
-  let best = null;
-  let bestScore = 0;
+function extractCustomerDetails(text, existingDraft) {
+  const normalized = normalizeDigits(text);
+  const draft = { ...existingDraft };
 
-  for (const faq of faqs) {
-    let score = 0;
-    for (const kw of faq.keywords || []) {
-      const k = kw.toLowerCase().trim();
-      if (k && lower.includes(k)) score += 2;
-    }
-    const qWords = faq.question
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((w) => w.length >= 4);
-    for (const w of qWords) {
-      if (lower.includes(w)) score += 1;
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      best = faq;
-    }
+  const phoneMatch = normalized.match(/(?:\+?88)?(01[3-9]\d{8})\b/);
+  if (phoneMatch) {
+    draft.phone = phoneMatch[1];
   }
 
-  return bestScore >= 2 ? best : null;
-}
-
-function extractLabeledFields(text, draft) {
-  const updated = { ...draft };
-  const clean = String(text || '').trim();
-
-  const phone = extractBangladeshPhone(clean);
-  if (phone) {
-    updated.phone = phone;
-  }
-
-  const nameMatch = clean.match(/(?:নাম|name)\s*[:ঃ-]\s*([^\n,।]+)/i);
+  const nameMatch = text.match(/(?:নাম|name|amar nam|my name(?:\s+is)?)\s*[:=\-]?\s*([^\n,;।]+)/i);
   if (nameMatch) {
-    updated.customerName = nameMatch[1].trim();
+    draft.customerName = nameMatch[1].trim().slice(0, 60);
   }
 
-  const addrMatch = clean.match(
-    /(?:ঠিকানা|address|বিশ্ববিদ্যালয়|বিশ্ববিদ্যালয়|university|dept|department|ডিপার্টমেন্ট)\s*[:ঃ-]\s*([^\n,।]+)/i
+  const addrMatch = text.match(
+    /(?:ঠিকানা|address|thikan[ae]|university|বিশ্ববিদ্যালয়|ভার্সিটি|department|বিভাগ|campus|location)\s*[:=\-]?\s*([^\n;।]+)/i
   );
   if (addrMatch) {
-    updated.address = addrMatch[1].trim();
+    draft.address = addrMatch[1].trim().slice(0, 140);
   }
 
-  const timeMatch = clean.match(
-    /(?:সময়|সময়|time|deadline|ডেডলাইন|কখন|ডেলিভারি সময়|সেশন সময়)\s*[:ঃ-]\s*([^\n,।]+)/i
+  const timeMatch = text.match(
+    /(?:সময়|ডেলিভারি সময়|time|delivery time|somoy|shomoy)\s*[:=\-]?\s*([^\n,;।]+)/i
   );
   if (timeMatch) {
-    updated.deliveryTime = timeMatch[1].trim();
-  }
-
-  return updated;
-}
-
-function extractContextualField(text, draft, lastAssistantMessage = '') {
-  const updated = { ...draft };
-  const clean = String(text || '').trim();
-  if (!clean || clean.length > 160) return updated;
-
-  // If the user sent comma-separated details without labels (e.g. "রাফি আহমেদ, 01712345678, ঢাকা বিশ্ববিদ্যালয়, বিকাল ৫টা")
-  const parts = clean
-    .split(/[,|\n]/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-  if (parts.length >= 3 && updated.phone) {
-    const remaining = parts.filter((p) => !extractBangladeshPhone(p));
-    if (!updated.customerName && remaining[0]) updated.customerName = remaining[0];
-    if (!updated.address && remaining[1]) updated.address = remaining[1];
-    if (!updated.deliveryTime && remaining[2]) updated.deliveryTime = remaining[2];
-    return updated;
-  }
-
-  // Single-step guided answer based on what the bot asked last
-  const asked = lastAssistantMessage.toLowerCase();
-  if (!updated.customerName && (asked.includes('আপনার নাম') || asked.includes('নাম লিখুন'))) {
-    if (!extractBangladeshPhone(clean)) {
-      updated.customerName = clean;
-      return updated;
+    draft.deliveryTime = timeMatch[1].trim().slice(0, 60);
+  } else if (
+    /(সকাল|দুপুর|বিকাল|সন্ধ্যা|রাত|আজ|আগামীকাল|এখন|asap|morning|afternoon|evening|night|today|tomorrow|\d{1,2}\s*(?:am|pm|টা))/i.test(
+      normalized
+    )
+  ) {
+    const inlineTime = normalized.match(
+      /((?:আজ|আগামীকাল|today|tomorrow)?\s*(?:সকাল|দুপুর|বিকাল|সন্ধ্যা|রাত|morning|afternoon|evening|night)?\s*\d{1,2}(?::\d{2})?\s*(?:am|pm|টা)|এখনই|এখন|asap)/i
+    );
+    if (inlineTime && !draft.deliveryTime) {
+      draft.deliveryTime = inlineTime[1].trim();
     }
   }
-  if (!updated.address && (asked.includes('বিশ্ববিদ্যালয়') || asked.includes('ঠিকানা'))) {
-    if (!extractBangladeshPhone(clean)) {
-      updated.address = clean;
-      return updated;
-    }
-  }
-  if (!updated.deliveryTime && (asked.includes('সময়') || asked.includes('ডেডলাইন'))) {
-    updated.deliveryTime = clean;
-    return updated;
-  }
 
-  return updated;
+  return draft;
 }
 
-function getNextMissingPrompt(draft) {
-  if (!draft.customerName) {
-    return 'বুকিং কনফার্ম করতে অনুগ্রহ করে আপনার **পূর্ণ নাম** লিখুন (অথবা নাম, ১১ ডিজিটের মোবাইল নম্বর, বিশ্ববিদ্যালয়/ঠিকানা ও পছন্দের সময় একসাথে লিখতে পারেন)।';
-  }
-  if (!draft.phone) {
-    return `ধন্যবাদ ${draft.customerName}! এখন আপনার **১১ ডিজিটের মোবাইল নম্বর** (যেমন: 017XXXXXXXX) দিন।`;
-  }
-  if (!draft.address) {
-    return 'এখন আপনার **বিশ্ববিদ্যালয় / ডিপার্টমেন্ট (বা ঠিকানা)** লিখুন।';
-  }
-  if (!draft.deliveryTime) {
-    return 'সর্বশেষ, আপনার **পছন্দের সেশন সময় বা ডেডলাইন** লিখুন (যেমন: আগামীকাল সন্ধ্যা ৭টা / এই সপ্তাহে)।';
-  }
-  return '';
+function needsHumanHandoff(text = '') {
+  return /(human|agent|admin|owner|supervisor|call me|talk to|অ্যাডমিন|মালিক|মানুষ|কথা বলব|কল দিন|জরুরি|সুপারভাইজার)/i.test(
+    text
+  );
 }
 
-export async function handleMessengerMessage(senderId, rawText, options = {}) {
-  const userMessage = String(rawText || '').trim();
+function isMenuIntent(text = '') {
+  return /(menu|price|list|catalog|service|dam|ki ki|koto|মেনু|দাম|তালিকা|সার্ভিস|কি আছে|কত টাকা|হাই|হ্যালো|\bhi\b|\bhello\b|assalamu)/i.test(
+    text
+  );
+}
+
+function buildMissingFieldsPrompt(draft, settings) {
+  const missing = [];
+  if (!draft.items || draft.items.length === 0) missing.push('• কোন সার্ভিস/প্যাক ও কতটি লাগবে');
+  if (!draft.customerName) missing.push('• আপনার নাম');
+  if (!draft.phone) missing.push('• ১১ ডিজিটের মোবাইল নম্বর (যেমন: 017XXXXXXXX)');
+  if (!draft.address) missing.push('• বিশ্ববিদ্যালয় / বিভাগ / ঠিকানা');
+  if (!draft.deliveryTime) missing.push('• ডেলিভারি / কনট্যাক্ট সময় (যেমন: আজ রাত ৮টা)');
+
+  if (missing.length === 0) return null;
+
+  let summary = '';
+  if (draft.items && draft.items.length > 0) {
+    const subtotal = draft.items.reduce((acc, i) => acc + i.price * i.qty, 0);
+    const total = subtotal + settings.deliveryCharge;
+    const itemLines = draft.items
+      .map((i) => `• ${i.name} × ${i.qty} = ${i.price * i.qty} টাকা`)
+      .join('\n');
+    summary = `📝 আপনার নির্বাচিত তালিকা:\n${itemLines}\nসাবটোটাল: ${subtotal} টাকা + ডেলিভারি/প্রসেসিং চার্জ: ${settings.deliveryCharge} টাকা = মোট ${total} টাকা\n\n`;
+  }
+
+  return `${summary}অর্ডার কনফার্ম করতে অনুগ্রহ করে নিচের তথ্যগুলো দিন:\n${missing.join('\n')}`;
+}
+
+async function tryGeminiReply({ config, store, session, text }) {
+  if (!config.geminiApiKey) return null;
+
+  try {
+    const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+    const settings = store.getSettings();
+    const products = store.listProducts();
+
+    const systemInstruction = `You are the friendly Bangla & Banglish AI academic research & order assistant for "${settings.pageName}" (${settings.businessCategory}).
+Platform overview: UniResearch BD is Bangladesh's unified academic research & knowledge discovery platform for university students, researchers, and supervisors (Thesis & Project Archive, Research Idea Bank, Digital Book Library, Published Research Papers, Similar Research Detection, Student Contribution). Website: ${settings.website || 'https://www.uniresearchbd.com'}.
+Delivery area: ${settings.deliveryArea}. Delivery/processing charge: ${settings.deliveryCharge} BDT.
+
+Available services/packages catalog (JSON):
+${JSON.stringify(
+  products.map((p) => ({
+    id: p.id,
+    name: p.name,
+    category: p.category,
+    price: p.price,
+    unit: p.unit,
+    inStock: p.inStock,
+    alternativeId: p.alternativeId
+  }))
+)}
+
+Current draft order:
+${JSON.stringify(session.draft)}
+
+Rules:
+1. Reply naturally in Bangla (or Banglish if the student writes Banglish).
+2. Answer general questions about UniResearch BD features accurately (Thesis Archive, Idea Bank, Digital Library, Similar Research Detection, Laravel backend).
+3. If a requested service/item has inStock=false, politely inform the user and suggest its alternativeId item (if inStock=true) with price.
+4. To confirm an order/request, collect: items (with productId & qty), customerName, 11-digit BD mobile phone (01XXXXXXXXX), address (university/department/address), and deliveryTime.
+5. If the user asks for a human/admin/supervisor, set needsHumanHandoff=true.
+6. Return ONLY valid JSON matching this schema:
+{
+  "reply": "string in Bangla/Banglish",
+  "extracted": {
+    "items": [{"productId": "string", "qty": 1}],
+    "customerName": "string or empty",
+    "phone": "11-digit string or empty",
+    "address": "string or empty",
+    "deliveryTime": "string or empty"
+  },
+  "confirmOrder": false,
+  "needsHumanHandoff": false
+}`;
+
+    const historyText = (session.history || [])
+      .slice(-8)
+      .map((m) => `${m.role === 'user' ? 'Student' : 'Bot'}: ${m.text}`)
+      .join('\n');
+
+    const prompt = `${historyText ? `Recent conversation:\n${historyText}\n\n` : ''}Student: ${text}`;
+
+    const response = await ai.models.generateContent({
+      model: config.geminiModel,
+      contents: prompt,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json'
+      }
+    });
+
+    const raw = response.text?.trim();
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (error) {
+    store.appendLog('gemini', `Gemini fallback triggered: ${error.message}`);
+    return null;
+  }
+}
+
+export async function handleMessengerMessage({
+  config,
+  store,
+  senderId,
+  text,
+  source = 'messenger',
+  useAi = true
+}) {
   const settings = store.getSettings();
-  const services = store.listServices();
-  const faqs = store.listFaqs();
-  const conv = store.getConversation(senderId);
+  const products = store.listProducts();
+  const session = store.getSession(senderId);
+  const cleanText = String(text || '').trim();
 
-  const lastAssistant = [...conv.history].reverse().find((m) => m.role === 'assistant')?.text || '';
-
-  if (!userMessage) {
+  if (!cleanText) {
     return {
-      reply: settings.welcomeGreeting,
-      mode: 'empty',
+      reply: 'অনুগ্রহ করে আপনার মেসেজটি লিখুন। সার্ভিস তালিকা দেখতে "মেনু" লিখুন।',
+      mode: 'fallback',
       order: null,
       handoff: false,
-      draft: conv.draft
+      notifications: []
     };
   }
 
-  // Reset intent
-  if (/^(reset|cancel|বাতিল|নতুন করে শুরু)/i.test(userMessage)) {
-    conv.draft = { items: [], customerName: '', phone: '', address: '', deliveryTime: '', pendingAlternativeId: '' };
-    conv.handoffRequested = false;
-    const reply = 'ঠিক আছে, আগের খসড়া বাতিল করা হয়েছে। নতুন করে কোন সার্ভিস বা কোর্স নিয়ে জানতে চান বলুন?';
-    conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-    store.saveConversation(senderId, conv);
-    return { reply, mode: 'reset', order: null, handoff: false, draft: conv.draft };
-  }
+  session.history.push({ role: 'user', text: cleanText, at: new Date().toISOString() });
 
-  // Human handoff intent
-  if (isHandoffIntent(userMessage)) {
-    conv.handoffRequested = true;
-    conv.draft = extractLabeledFields(userMessage, conv.draft);
-    const alert = await notifyHumanHandoff({
-      senderId,
-      userMessage,
-      customerName: conv.draft.customerName,
-      phone: conv.draft.phone,
-      reason: 'কাস্টমার অ্যাডমিন/মেন্টর বা কাস্টম সহায়তা চেয়েছেন'
-    });
-    const reply =
-      'অবশ্যই! আমি আপনার মেসেজটি আমাদের অ্যাডমিন/মেন্টর টিমের কাছে পাঠিয়ে দিয়েছি। ' +
-      `খুব শীঘ্রই একজন প্রতিনিধি আপনার সাথে যোগাযোগ করবেন। জরুরি প্রয়োজনে কল করতে পারেন: ${settings.supportPhone}`;
-    conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-    store.saveConversation(senderId, conv);
-    return { reply, mode: 'handoff', order: null, handoff: true, alert, draft: conv.draft };
-  }
+  let mode = 'fallback';
+  let reply = '';
+  let handoff = false;
+  let createdOrder = null;
+  const notifications = [];
 
-  // Accept previously suggested alternative
-  if (
-    conv.draft.pendingAlternativeId &&
-    /^(হ্যাঁ|হাঁ|ha|haa|yes|ok|okay|ওটাই|নেব|নিব|বিকল্প|alternative)/i.test(userMessage)
-  ) {
-    const alt = services.find((s) => s.id === conv.draft.pendingAlternativeId && s.inStock);
-    if (alt) {
-      conv.draft.items = [{ id: alt.id, name: alt.banglaName, price: alt.price, qty: 1 }];
-      conv.draft.pendingAlternativeId = '';
-      const nextQ = getNextMissingPrompt(conv.draft);
-      const reply = `দারুণ! **${alt.banglaName}** (${alt.price} টাকা) সিলেক্ট করা হয়েছে।\n${nextQ}`;
-      conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-      store.saveConversation(senderId, conv);
-      return { reply, mode: 'alternative_accepted', order: null, handoff: false, draft: conv.draft };
-    }
-  }
+  const aiResult = useAi ? await tryGeminiReply({ config, store, session, text: cleanText }) : null;
 
-  // Extract customer fields from message
-  conv.draft = extractLabeledFields(userMessage, conv.draft);
-  if (conv.draft.items.length > 0) {
-    conv.draft = extractContextualField(userMessage, conv.draft, lastAssistant);
-  }
+  if (aiResult && typeof aiResult.reply === 'string') {
+    mode = 'gemini';
+    reply = aiResult.reply;
+    handoff = Boolean(aiResult.needsHumanHandoff);
 
-  // Check if user mentioned specific services
-  const matchedServices = findMatchingServices(userMessage, services);
-  if (matchedServices.length > 0) {
-    const unavailable = matchedServices.filter((s) => !s.inStock);
-    const available = matchedServices.filter((s) => s.inStock);
-
-    // Smart Alternative suggestion when an item is Out of Stock / Closed
-    if (unavailable.length > 0 && available.length === 0) {
-      const target = unavailable[0];
-      const alt = target.alternativeId
-        ? services.find((s) => s.id === target.alternativeId && s.inStock)
-        : services.find((s) => s.category === target.category && s.inStock);
-
-      let reply = `দুঃখিত! **${target.banglaName}**-এর বর্তমান স্লট/ব্যাচ এখন বন্ধ (Unavailable) আছে।`;
-      if (alt) {
-        conv.draft.pendingAlternativeId = alt.id;
-        reply +=
-          `\n\nতবে এর বিকল্প হিসেবে আপনি **${alt.banglaName}** (${alt.price} টাকা, ${alt.duration}) নিতে পারেন — ${alt.description}` +
-          `\nআপনি কি এই বিকল্প সার্ভিসটি বুক করতে চান? ("হ্যাঁ" লিখলেই শুরু করব)`;
-      } else {
-        reply += '\nআমাদের অন্যান্য চালু সার্ভিস দেখতে "মেনু" লিখুন।';
-      }
-      conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-      store.saveConversation(senderId, conv);
-      return {
-        reply,
-        mode: 'smart_alternative',
-        suggestedAlternative: alt || null,
-        order: null,
-        handoff: false,
-        draft: conv.draft
-      };
-    }
-
-    if (available.length > 0) {
-      for (const srv of available) {
-        if (!conv.draft.items.some((i) => i.id === srv.id)) {
-          conv.draft.items.push({ id: srv.id, name: srv.banglaName, price: srv.price, qty: 1 });
+    const ext = aiResult.extracted || {};
+    if (Array.isArray(ext.items) && ext.items.length > 0) {
+      const resolvedItems = [];
+      for (const item of ext.items) {
+        const prod = products.find((p) => p.id === item.productId && p.inStock);
+        if (prod) {
+          resolvedItems.push({
+            productId: prod.id,
+            name: prod.name,
+            price: prod.price,
+            qty: Math.max(1, Number(item.qty) || 1)
+          });
         }
       }
-      conv.draft.pendingAlternativeId = '';
+      if (resolvedItems.length > 0) {
+        session.draft.items = resolvedItems;
+      }
     }
-  }
-
-  // Check if booking has all required details -> Confirm & Save Order!
-  if (
-    conv.draft.items.length > 0 &&
-    conv.draft.customerName &&
-    conv.draft.phone &&
-    conv.draft.address &&
-    conv.draft.deliveryTime
-  ) {
-    const subtotal = conv.draft.items.reduce((sum, i) => sum + i.price * i.qty, 0);
-    const serviceCharge = Number(settings.serviceCharge) || 0;
-    const total = subtotal + serviceCharge;
-
-    const order = store.addOrder({
-      senderId,
-      customerName: conv.draft.customerName,
-      phone: conv.draft.phone,
-      address: conv.draft.address,
-      deliveryTime: conv.draft.deliveryTime,
-      items: conv.draft.items,
-      subtotal,
-      serviceCharge,
-      total
-    });
-
-    const notifications = await notifyOrderConfirmed(order, settings);
-
-    const itemLines = order.items.map((i) => `• ${i.name} — ${i.price} টাকা`).join('\n');
-    const chargeLine =
-      serviceCharge > 0 ? `\n${settings.serviceChargeLabel}: ${serviceCharge} টাকা` : '';
-
-    const reply =
-      `অভিনন্দন ${order.customerName}! আপনার বুকিং/অর্ডার কনফার্ম হয়েছে ✅\n\n` +
-      `বুকিং নম্বর: **${order.orderNumber}**\n` +
-      `${itemLines}${chargeLine}\n` +
-      `মোট বিল: **${order.total} টাকা**\n` +
-      `মোবাইল: ${order.phone}\n` +
-      `বিশ্ববিদ্যালয়/ঠিকানা: ${order.address}\n` +
-      `সময়/ডেডলাইন: ${order.deliveryTime}\n\n` +
-      `পেমেন্ট তথ্য: ${settings.paymentInfo}\n` +
-      `আমাদের টিম শীঘ্রই আপনার সাথে যোগাযোগ করবে। ধন্যবাদ!`;
-
-    conv.draft = { items: [], customerName: '', phone: '', address: '', deliveryTime: '', pendingAlternativeId: '' };
-    conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-    store.saveConversation(senderId, conv);
-
-    return {
-      reply,
-      mode: 'order_confirmed',
-      order,
-      notifications,
-      handoff: false,
-      draft: conv.draft
-    };
-  }
-
-  // If user selected service(s) and is in booking flow, prompt for next missing detail
-  if (conv.draft.items.length > 0) {
-    // Unless they specifically asked an FAQ mid-flow
-    const faq = findMatchingFaq(userMessage, faqs);
-    if (faq && !extractBangladeshPhone(userMessage) && matchedServices.length === 0) {
-      const nextQ = getNextMissingPrompt(conv.draft);
-      const reply = `${faq.answer}\n\n(বুকিং চালিয়ে যেতে: ${nextQ})`;
-      conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-      store.saveConversation(senderId, conv);
-      return { reply, mode: 'faq_in_flow', order: null, handoff: false, draft: conv.draft };
+    if (ext.customerName) session.draft.customerName = ext.customerName;
+    if (ext.phone && /^01[3-9]\d{8}$/.test(normalizeDigits(ext.phone))) {
+      session.draft.phone = normalizeDigits(ext.phone);
     }
-
-    const selectedNames = conv.draft.items.map((i) => `${i.name} (${i.price} টাকা)`).join(', ');
-    const nextQ = getNextMissingPrompt(conv.draft);
-    const intro = matchedServices.length > 0 ? `জি, **${selectedNames}** চালু আছে! ` : '';
-    const reply = `${intro}${nextQ}`;
-    conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-    store.saveConversation(senderId, conv);
-    return { reply, mode: 'collecting_details', order: null, handoff: false, draft: conv.draft };
-  }
-
-  // Menu / Price list intent
-  if (/(menu|মেনু|list|লিস্ট|service|সার্ভিস|price|দাম|ফি|fee|details|বিস্তারিত|কী কী)/i.test(userMessage)) {
-    const reply = buildServiceMenuText(services, settings);
-    conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-    store.saveConversation(senderId, conv);
-    return { reply, mode: 'menu', order: null, handoff: false, draft: conv.draft };
-  }
-
-  // FAQ match
-  const faq = findMatchingFaq(userMessage, faqs);
-  if (faq) {
-    const reply = `${faq.answer}\n\nআমাদের সার্ভিস ও কোর্স তালিকা দেখতে "মেনু" লিখুন।`;
-    conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-    store.saveConversation(senderId, conv);
-    return { reply, mode: 'faq', order: null, handoff: false, draft: conv.draft };
-  }
-
-  // Try Google Gemini AI if configured (and not disabled in options)
-  if (!options.forceOffline) {
-    const aiReply = await generateGeminiReply({
-      settings,
-      services,
-      faqs,
-      history: conv.history,
-      draft: conv.draft,
-      userMessage
-    });
-    if (aiReply) {
-      conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: aiReply });
-      store.saveConversation(senderId, conv);
-      return { reply: aiReply, mode: 'gemini_ai', order: null, handoff: false, draft: conv.draft };
-    }
-  }
-
-  // Greeting or general offline fallback
-  let reply;
-  if (/^(hi|hello|assalam|সালাম|হ্যালো|হাই|কেমন আছেন)/i.test(userMessage)) {
-    reply = `${settings.welcomeGreeting}\n\nআমাদের সব সার্ভিস ও ফি দেখতে "মেনু" লিখুন।`;
+    if (ext.address) session.draft.address = ext.address;
+    if (ext.deliveryTime) session.draft.deliveryTime = ext.deliveryTime;
   } else {
-    reply =
-      `ধন্যবাদ আপনার প্রশ্নের জন্য! ${settings.pageName}-এ আমরা রিসার্চ/থিসিস মেন্টরশিপ, SPSS/R/Python ডেটা অ্যানালাইসিস, প্লেজারিজম চেক ও রিসার্চ কোর্স দিয়ে থাকি।\n` +
-      `• সব সার্ভিস ও ফি দেখতে **"মেনু"** লিখুন\n` +
-      `• সরাসরি মেন্টর/অ্যাডমিনের সাথে কথা বলতে **"অ্যাডমিন"** লিখুন।`;
+    mode = 'fallback';
+
+    if (needsHumanHandoff(cleanText)) {
+      handoff = true;
+      reply = `অবশ্যই! আমি আমাদের ${settings.pageName} টিম/অ্যাডমিনকে এখনই নোটিফাই করে দিয়েছি। খুব দ্রুত একজন প্রতিনিধি আপনার সাথে যোগাযোগ করবেন।`;
+    } else {
+      session.draft = extractCustomerDetails(cleanText, session.draft);
+
+      const matches = findMatchingProducts(cleanText, products);
+      const outOfStockNotices = [];
+
+      if (matches.length > 0) {
+        const inStockFound = [];
+        for (const { product, qty } of matches) {
+          if (!product.inStock) {
+            const alt =
+              products.find((p) => p.id === product.alternativeId && p.inStock) ||
+              products.find((p) => p.category === product.category && p.id !== product.id && p.inStock);
+
+            if (alt) {
+              outOfStockNotices.push(
+                `⚠️ দুঃখিত, "${product.name}" এই মুহূর্তে অ্যাভেইলেবল নেই। এর বিকল্প হিসেবে "${alt.name}" (${alt.price} টাকা / ${alt.unit}) নিতে পারেন — এটি এখন চালু আছে! নিতে চাইলে "${alt.name}" লিখে পাঠান।`
+              );
+            } else {
+              outOfStockNotices.push(
+                `⚠️ দুঃখিত, "${product.name}" এই মুহূর্তে অ্যাভেইলেবল নেই। তালিকা দেখতে "মেনু" লিখুন।`
+              );
+            }
+          } else {
+            inStockFound.push({
+              productId: product.id,
+              name: product.name,
+              price: product.price,
+              qty
+            });
+          }
+        }
+
+        if (inStockFound.length > 0) {
+          const map = new Map((session.draft.items || []).map((i) => [i.productId, { ...i }]));
+          for (const item of inStockFound) {
+            map.set(item.productId, item);
+          }
+          session.draft.items = Array.from(map.values());
+        }
+      }
+
+      if (outOfStockNotices.length > 0 && session.draft.items.length === 0) {
+        reply = outOfStockNotices.join('\n\n');
+      } else if (
+        session.draft.items.length === 0 &&
+        !session.draft.phone &&
+        isMenuIntent(cleanText)
+      ) {
+        reply = `${settings.welcomeNote}\n\n${formatMenuText(store)}`;
+      } else {
+        const missingPrompt = buildMissingFieldsPrompt(session.draft, settings);
+        if (missingPrompt) {
+          reply = outOfStockNotices.length
+            ? `${outOfStockNotices.join('\n')}\n\n${missingPrompt}`
+            : missingPrompt;
+        }
+      }
+    }
   }
 
-  conv.history.push({ role: 'user', text: userMessage }, { role: 'assistant', text: reply });
-  store.saveConversation(senderId, conv);
-  return { reply, mode: 'offline_fallback', order: null, handoff: false, draft: conv.draft };
-}
+  const d = session.draft;
+  const hasCompleteOrder =
+    !handoff &&
+    Array.isArray(d.items) &&
+    d.items.length > 0 &&
+    Boolean(d.customerName) &&
+    /^01[3-9]\d{8}$/.test(d.phone || '') &&
+    Boolean(d.address) &&
+    Boolean(d.deliveryTime);
 
-export function evaluatePostComment(commentText) {
-  const settings = store.getSettings();
-  const services = store.listServices();
-  const clean = String(commentText || '').trim();
+  if (hasCompleteOrder) {
+    const subtotal = d.items.reduce((sum, i) => sum + i.price * i.qty, 0);
+    const deliveryCharge = settings.deliveryCharge;
+    const total = subtotal + deliveryCharge;
 
-  if (isSpamOrNegativeComment(clean)) {
-    return {
-      action: 'hide',
-      isNegativeOrSpam: true,
-      publicReply: null,
-      privateReply: null,
-      reason: 'স্প্যাম বা নেগেটিভ কমেন্ট শনাক্ত হওয়ায় অটো হাইড করা হয়েছে।'
+    createdOrder = store.createOrder({
+      senderId,
+      customerName: d.customerName,
+      phone: d.phone,
+      address: d.address,
+      deliveryTime: d.deliveryTime,
+      items: d.items,
+      subtotal,
+      deliveryCharge,
+      total,
+      source
+    });
+
+    const itemSummary = d.items
+      .map((i) => `• ${i.name} × ${i.qty} = ${i.price * i.qty} টাকা`)
+      .join('\n');
+
+    reply =
+      `✅ আলহামদুলিল্লাহ! আপনার রিকোয়েস্ট/অর্ডার কনফার্ম হয়েছে!\n\n` +
+      `🆔 অর্ডার আইডি: ${createdOrder.id}\n` +
+      `👤 নাম: ${createdOrder.customerName}\n` +
+      `📞 মোবাইল: ${createdOrder.phone}\n` +
+      `🎓 বিশ্ববিদ্যালয়/ঠিকানা: ${createdOrder.address}\n` +
+      `⏰ সময়: ${createdOrder.deliveryTime}\n\n` +
+      `📚 বিবরণ:\n${itemSummary}\n` +
+      `সাবটোটাল: ${subtotal} টাকা\n` +
+      `ডেলিভারি/প্রসেসিং চার্জ: ${deliveryCharge} টাকা\n` +
+      `💰 মোট বিল: ${total} টাকা\n\n` +
+      `${settings.pageName}-এর সাথে থাকার জন্য ধন্যবাদ!`;
+
+    const smsRes = await sendCustomerSms({
+      config,
+      store,
+      phone: createdOrder.phone,
+      message: `${settings.pageName}: Apnar order ${createdOrder.id} confirm hoyeche. Total: ${total} Tk. Time: ${createdOrder.deliveryTime}. Dhonnobad!`
+    });
+    const tgRes = await sendOwnerTelegramAlert({
+      config,
+      store,
+      title: `নতুন অর্ডার (${createdOrder.id}) — ${settings.pageName}`,
+      details: `নাম: ${createdOrder.customerName}\nফোন: ${createdOrder.phone}\nঠিকানা: ${createdOrder.address}\nসময়: ${createdOrder.deliveryTime}\nমোট বিল: ${total} টাকা\nআইটেম:\n${itemSummary}`
+    });
+    notifications.push(smsRes, tgRes);
+
+    session.draft = {
+      items: [],
+      customerName: '',
+      phone: '',
+      address: '',
+      deliveryTime: ''
     };
   }
 
-  const matched = findMatchingServices(clean, services);
-  let privateReply = buildServiceMenuText(services, settings);
-
-  if (matched.length > 0) {
-    const target = matched[0];
-    if (!target.inStock) {
-      const alt = target.alternativeId
-        ? services.find((s) => s.id === target.alternativeId && s.inStock)
-        : null;
-      privateReply =
-        `আসসালামু আলাইকুম! "${target.banglaName}"-এর স্লট বর্তমানে বন্ধ আছে। ` +
-        (alt
-          ? `তবে এর বিকল্প হিসেবে "${alt.banglaName}" (${alt.price} টাকা) চালু আছে!\n\n`
-          : '\n\n') +
-        privateReply;
-    } else {
-      privateReply =
-        `আসসালামু আলাইকুম! আপনি "${target.banglaName}" (${target.price} টাকা, ${target.duration}) সম্পর্কে জানতে চেয়েছেন।\n` +
-        `${target.description}\n\nবুক করতে চাইলে এখানেই আপনার নাম ও মোবাইল নম্বর লিখুন!\n\n` +
-        `--- অন্যান্য সার্ভিস ---\n` +
-        privateReply;
-    }
+  if (handoff) {
+    session.handoffRequested = true;
+    const tgRes = await sendOwnerTelegramAlert({
+      config,
+      store,
+      title: `হিউম্যান হ্যান্ডঅফ রিকোয়েস্ট — ${settings.pageName}`,
+      details: `Sender ID: ${senderId}\nমেসেজ: ${cleanText}`
+    });
+    notifications.push(tgRes);
   }
+
+  if (!reply) {
+    reply = `${settings.welcomeNote}\n\n${formatMenuText(store)}`;
+  }
+
+  session.history.push({ role: 'bot', text: reply, at: new Date().toISOString() });
+  store.saveSession(senderId, session);
 
   return {
-    action: 'reply_and_dm',
-    isNegativeOrSpam: false,
-    publicReply: settings.commentReplyTemplate,
-    privateReply,
-    reason: 'পাবলিক রিপ্লাই ও ইনবক্সে Private Reply (মেনু) পাঠানো হয়েছে।'
+    reply,
+    mode,
+    order: createdOrder,
+    handoff,
+    draft: session.draft,
+    notifications
   };
 }

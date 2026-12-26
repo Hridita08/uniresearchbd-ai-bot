@@ -1,525 +1,483 @@
 const state = {
   pin: sessionStorage.getItem('uniresearch_admin_pin') || '',
   settings: {},
-  services: [],
-  faqs: [],
+  products: [],
   orders: [],
   integrations: {},
-  selectedCategory: 'সব',
-  testerSenderId: 'dashboard-tester'
+  activeCategory: 'সব',
+  chatSenderId: 'dashboard-tester-1'
 };
 
+const $ = (sel) => document.querySelector(sel);
+
 function showToast(msg) {
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.classList.remove('hidden');
-  clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.classList.add('hidden'), 2800);
+  const toast = $('#toast');
+  toast.textContent = msg;
+  toast.classList.remove('hidden');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toast.classList.add('hidden'), 2800);
 }
 
-async function apiFetch(url, options = {}) {
+async function api(url, options = {}) {
   const headers = {
     'Content-Type': 'application/json',
+    ...(state.pin ? { 'x-admin-pin': state.pin } : {}),
     ...(options.headers || {})
   };
-  if (state.pin) {
-    headers['x-admin-pin'] = state.pin;
-  }
-
   const res = await fetch(url, { ...options, headers });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && data.pinRequired) {
-    document.getElementById('pinOverlay').classList.remove('hidden');
-    throw new Error(data.error || 'অ্যাডমিন পিন প্রয়োজন');
-  }
   if (!res.ok) {
-    throw new Error(data.error || 'কিছু একটা সমস্যা হয়েছে');
+    if (res.status === 401) {
+      $('#pinOverlay').classList.remove('hidden');
+    }
+    throw new Error(data.error || 'রিকোয়েস্ট সফল হয়নি');
   }
   return data;
 }
 
-function escapeHtml(str) {
-  return String(str || '')
+function escapeHtml(str = '') {
+  return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
 
-// Tabs
-document.querySelectorAll('.tab-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-  });
-});
-
-// Status badges
-function renderStatusBadges() {
-  const i = state.integrations;
-  const items = [
-    { label: i.gemini ? 'Gemini AI: Live' : 'Gemini AI: টেস্ট মোড', live: i.gemini },
-    { label: i.metaGraph ? 'Meta: Live' : 'Meta: সেফ লগ', live: i.metaGraph },
-    { label: i.bulkSms ? 'SMS: Live' : 'SMS: সেফ লগ', live: i.bulkSms },
-    { label: i.telegram ? 'Telegram: Live' : 'Telegram: সেফ লগ', live: i.telegram }
-  ];
-  document.getElementById('statusBadges').innerHTML = items
-    .map((b) => `<span class="badge ${b.live ? 'live' : ''}">${b.label}</span>`)
-    .join('');
-}
-
-// Services tab
-function renderServices() {
-  const categories = ['সব', ...new Set(state.services.map((s) => s.category).filter(Boolean))];
-  if (!categories.includes(state.selectedCategory)) state.selectedCategory = 'সব';
-
-  document.getElementById('categoryFilters').innerHTML = categories
-    .map(
-      (cat) =>
-        `<button class="filter-pill ${cat === state.selectedCategory ? 'active' : ''}" data-cat="${escapeHtml(
-          cat
-        )}">${escapeHtml(cat)}</button>`
-    )
-    .join('');
-
-  document.querySelectorAll('.filter-pill').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.selectedCategory = btn.dataset.cat;
-      renderServices();
-    });
-  });
-
-  const filtered =
-    state.selectedCategory === 'সব'
-      ? state.services
-      : state.services.filter((s) => s.category === state.selectedCategory);
-
-  const grid = document.getElementById('servicesGrid');
-  if (!filtered.length) {
-    grid.innerHTML = '<div class="card muted">কোনো সার্ভিস বা কোর্স পাওয়া যায়নি।</div>';
-    return;
-  }
-
-  grid.innerHTML = filtered
-    .map((s) => {
-      const alt = s.alternativeId ? state.services.find((a) => a.id === s.alternativeId) : null;
-      return `
-      <div class="card service-card ${s.inStock ? '' : 'off'}">
-        <div class="service-top">
-          <div>
-            <span class="cat-tag">${escapeHtml(s.category)}</span>
-            <h3 class="service-title">${escapeHtml(s.banglaName)}</h3>
-            <div class="muted">${escapeHtml(s.name)} • ${escapeHtml(s.duration)}</div>
-          </div>
-          <div class="price-tag">${s.price} ৳</div>
-        </div>
-        <p class="muted">${escapeHtml(s.description || '')}</p>
-        ${
-          alt
-            ? `<div class="alt-note">বিকল্প (বন্ধ থাকলে): <strong>${escapeHtml(alt.banglaName)}</strong> (${alt.price} ৳)</div>`
-            : ''
-        }
-        <div class="card-actions">
-          <button class="btn btn-sm ${s.inStock ? 'btn-success' : 'btn-warn'}" data-toggle="${s.id}">
-            ${s.inStock ? '✅ চালু (On)' : '⛔ বন্ধ (Off)'}
-          </button>
-          <button class="btn btn-sm btn-ghost" data-edit="${s.id}">এডিট</button>
-          <button class="btn btn-sm btn-ghost" data-delete="${s.id}">ডিলিট</button>
-        </div>
-      </div>`;
-    })
-    .join('');
-
-  grid.querySelectorAll('[data-toggle]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const data = await apiFetch(`/api/services/${btn.dataset.toggle}/toggle`, { method: 'POST' });
-      const idx = state.services.findIndex((s) => s.id === data.service.id);
-      if (idx !== -1) state.services[idx] = data.service;
-      renderServices();
-      showToast(`${data.service.banglaName} — ${data.service.inStock ? 'চালু করা হয়েছে' : 'বন্ধ করা হয়েছে'}`);
-    });
-  });
-
-  grid.querySelectorAll('[data-edit]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const srv = state.services.find((s) => s.id === btn.dataset.edit);
-      if (srv) openServiceModal(srv);
-    });
-  });
-
-  grid.querySelectorAll('[data-delete]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      if (!confirm('সার্ভিসটি ডিলিট করতে চান?')) return;
-      await apiFetch(`/api/services/${btn.dataset.delete}`, { method: 'DELETE' });
-      state.services = state.services.filter((s) => s.id !== btn.dataset.delete);
-      renderServices();
-      showToast('সার্ভিস ডিলিট করা হয়েছে');
-    });
-  });
-}
-
-// Service Add/Edit Modal
-function openServiceModal(service = null) {
-  const modal = document.getElementById('serviceModal');
-  const form = document.getElementById('serviceForm');
-  document.getElementById('serviceModalTitle').textContent = service
-    ? 'সার্ভিস/কোর্স এডিট করুন'
-    : 'নতুন সার্ভিস/কোর্স যোগ করুন';
-
-  const altSelect = document.getElementById('alternativeSelect');
-  altSelect.innerHTML =
-    '<option value="">-- কোনো বিকল্প নেই --</option>' +
-    state.services
-      .filter((s) => !service || s.id !== service.id)
-      .map((s) => `<option value="${s.id}">${escapeHtml(s.banglaName)} (${s.price} ৳)</option>`)
-      .join('');
-
-  form.id.value = service?.id || '';
-  form.banglaName.value = service?.banglaName || '';
-  form.name.value = service?.name || '';
-  form.category.value = service?.category || 'রিসার্চ ও থিসিস';
-  form.price.value = service?.price ?? 1500;
-  form.duration.value = service?.duration || '';
-  form.alternativeId.value = service?.alternativeId || '';
-  form.keywords.value = (service?.keywords || []).join(', ');
-  form.description.value = service?.description || '';
-  form.inStock.checked = service ? Boolean(service.inStock) : true;
-
-  modal.classList.remove('hidden');
-}
-
-document.getElementById('openAddServiceBtn').addEventListener('click', () => openServiceModal(null));
-document.getElementById('closeServiceModal').addEventListener('click', () => {
-  document.getElementById('serviceModal').classList.add('hidden');
-});
-
-document.getElementById('serviceForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const form = e.target;
-  const payload = {
-    banglaName: form.banglaName.value.trim(),
-    name: form.name.value.trim() || form.banglaName.value.trim(),
-    category: form.category.value.trim(),
-    price: Number(form.price.value) || 0,
-    duration: form.duration.value.trim(),
-    alternativeId: form.alternativeId.value,
-    keywords: form.keywords.value,
-    description: form.description.value.trim(),
-    inStock: form.inStock.checked
-  };
-
-  if (form.id.value) {
-    const data = await apiFetch(`/api/services/${form.id.value}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload)
-    });
-    const idx = state.services.findIndex((s) => s.id === data.service.id);
-    if (idx !== -1) state.services[idx] = data.service;
-    showToast('সার্ভিস আপডেট হয়েছে');
-  } else {
-    const data = await apiFetch('/api/services', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-    state.services.push(data.service);
-    showToast('নতুন সার্ভিস যোগ হয়েছে');
-  }
-
-  document.getElementById('serviceModal').classList.add('hidden');
-  renderServices();
-});
-
-// Live Bot Tester
-function appendChatBubble(role, text, meta = '') {
-  const log = document.getElementById('chatLog');
-  const div = document.createElement('div');
-  div.className = `bubble ${role}`;
-  div.textContent = text;
-  if (meta) {
-    const m = document.createElement('div');
-    m.className = 'bubble-meta';
-    m.textContent = meta;
-    div.appendChild(m);
-  }
-  log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
-}
-
-async function sendTestChat(message) {
-  appendChatBubble('user', message);
-  const data = await apiFetch('/api/test/chat', {
-    method: 'POST',
-    body: JSON.stringify({ senderId: state.testerSenderId, message })
-  });
-  appendChatBubble('bot', data.reply, `Mode: ${data.mode}${data.handoff ? ' • Telegram Handoff' : ''}`);
-  if (data.order) {
-    state.orders.unshift(data.order);
-    renderOrders();
-    showToast(`নতুন বুকিং কনফার্ম হয়েছে (${data.order.orderNumber})!`);
-  }
-}
-
-document.getElementById('chatForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const input = document.getElementById('chatInput');
-  const msg = input.value.trim();
-  if (!msg) return;
-  input.value = '';
-  try {
-    await sendTestChat(msg);
-  } catch (err) {
-    showToast(err.message);
-  }
-});
-
-document.querySelectorAll('[data-quick-chat]').forEach((btn) => {
-  btn.addEventListener('click', () => sendTestChat(btn.dataset.quickChat));
-});
-
-document.getElementById('resetChatBtn').addEventListener('click', async () => {
-  await apiFetch('/api/test/chat/reset', {
-    method: 'POST',
-    body: JSON.stringify({ senderId: state.testerSenderId })
-  });
-  document.getElementById('chatLog').innerHTML = '';
-  appendChatBubble('bot', state.settings.welcomeGreeting || 'চ্যাট রিসেট হয়েছে। নতুন মেসেজ দিন!');
-  showToast('টেস্ট চ্যাট রিসেট হয়েছে');
-});
-
-// Comment Tester
-async function testComment(comment) {
-  const data = await apiFetch('/api/test/comment', {
-    method: 'POST',
-    body: JSON.stringify({ comment })
-  });
-  const box = document.getElementById('commentResult');
-  box.classList.remove('hidden', 'hidden-action');
-
-  if (data.action === 'hide') {
-    box.classList.add('hidden-action');
-    box.innerHTML = `<strong>🚫 অ্যাকশন: অটো হাইড (Hide Comment)</strong>\nকারণ: ${escapeHtml(data.reason)}`;
-  } else {
-    box.innerHTML =
-      `<strong>✅ অ্যাকশন: পাবলিক রিপ্লাই + ইনবক্স Private Reply</strong>\n\n` +
-      `<strong>পাবলিক রিপ্লাই:</strong>\n${escapeHtml(data.publicReply)}\n\n` +
-      `<strong>ইনবক্সে পাঠানো মেনু (Private Reply):</strong>\n${escapeHtml(data.privateReply)}`;
-  }
-}
-
-document.getElementById('commentForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const input = document.getElementById('commentInput');
-  const text = input.value.trim();
-  if (!text) return;
-  await testComment(text);
-});
-
-document.querySelectorAll('[data-quick-comment]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.getElementById('commentInput').value = btn.dataset.quickComment;
-    testComment(btn.dataset.quickComment);
-  });
-});
-
-// Orders Tab
-function renderOrders() {
-  document.getElementById('orderCountBadge').textContent = String(state.orders.length);
-  const list = document.getElementById('ordersList');
-  if (!state.orders.length) {
-    list.innerHTML =
-      '<div class="card muted">এখনো কোনো কনফার্ম হওয়া অর্ডার/বুকিং নেই। "লাইভ বট টেস্টার" ট্যাব থেকে একটা টেস্ট বুকিং করে দেখুন!</div>';
-    return;
-  }
-
-  const statuses = [
-    { value: 'confirmed', label: 'কনফার্মড' },
-    { value: 'contacted', label: 'যোগাযোগ করা হয়েছে' },
-    { value: 'in_progress', label: 'চলমান' },
-    { value: 'completed', label: 'সম্পন্ন' },
-    { value: 'cancelled', label: 'বাতিল' }
-  ];
-
-  list.innerHTML = state.orders
-    .map((o) => {
-      const itemsText = (o.items || []).map((i) => `${i.name} (${i.price} ৳)`).join(', ');
-      const opts = statuses
-        .map(
-          (st) =>
-            `<option value="${st.value}" ${o.status === st.value ? 'selected' : ''}>${st.label}</option>`
-        )
-        .join('');
-      return `
-      <div class="card order-card">
-        <div>
-          <strong>${escapeHtml(o.orderNumber)} — ${escapeHtml(o.customerName)}</strong>
-          <div class="order-meta">📞 ${escapeHtml(o.phone)} • 🏫 ${escapeHtml(o.address)} • ⏰ ${escapeHtml(
-        o.deliveryTime
-      )}</div>
-          <div>সার্ভিস: ${escapeHtml(itemsText)}</div>
-          <strong>মোট বিল: ${o.total} টাকা</strong>
-        </div>
-        <div style="min-width: 170px;">
-          <select data-order-status="${o.id}">${opts}</select>
-        </div>
-      </div>`;
-    })
-    .join('');
-
-  list.querySelectorAll('[data-order-status]').forEach((sel) => {
-    sel.addEventListener('change', async () => {
-      const data = await apiFetch(`/api/orders/${sel.dataset.orderStatus}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: sel.value })
-      });
-      const idx = state.orders.findIndex((o) => o.id === data.order.id);
-      if (idx !== -1) state.orders[idx] = data.order;
-      showToast(`${data.order.orderNumber} স্ট্যাটাস আপডেট হয়েছে`);
-    });
-  });
-}
-
-document.getElementById('refreshOrdersBtn').addEventListener('click', async () => {
-  const data = await apiFetch('/api/orders');
-  state.orders = data.orders;
-  renderOrders();
-  showToast('অর্ডার তালিকা রিফ্রেশ হয়েছে');
-});
-
-// Settings & FAQs
-function renderSettings() {
-  const s = state.settings;
-  document.getElementById('headerPageName').textContent = s.pageName || 'UniResearch BD';
-  const form = document.getElementById('settingsForm');
-  for (const key of [
-    'pageName',
-    'pageUrl',
-    'pageId',
-    'businessCategory',
-    'serviceArea',
-    'serviceChargeLabel',
-    'serviceCharge',
-    'paymentInfo',
-    'supportPhone',
-    'officeHours',
-    'welcomeGreeting',
-    'commentReplyTemplate'
-  ]) {
-    if (form.elements[key]) {
-      form.elements[key].value = s[key] ?? '';
-    }
-  }
-  document.getElementById('webhookUrlDisplay').textContent = `${window.location.origin}/webhook`;
-}
-
-document.getElementById('settingsForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const fd = new FormData(e.target);
-  const payload = Object.fromEntries(fd.entries());
-  const data = await apiFetch('/api/settings', {
-    method: 'PATCH',
-    body: JSON.stringify(payload)
-  });
-  state.settings = data.settings;
-  renderSettings();
-  showToast('সেটিংস সেভ হয়েছে');
-});
-
-function renderFaqs() {
-  const list = document.getElementById('faqList');
-  if (!state.faqs.length) {
-    list.innerHTML = '<div class="muted">কোনো FAQ যোগ করা হয়নি।</div>';
-    return;
-  }
-  list.innerHTML = state.faqs
-    .map(
-      (f) => `
-      <div class="faq-item">
-        <div>
-          <strong>${escapeHtml(f.question)}</strong>
-          <div class="muted">${escapeHtml(f.answer)}</div>
-        </div>
-        <button class="btn btn-ghost btn-sm" data-del-faq="${f.id}">✕</button>
-      </div>`
-    )
-    .join('');
-
-  list.querySelectorAll('[data-del-faq]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      await apiFetch(`/api/faqs/${btn.dataset.delFaq}`, { method: 'DELETE' });
-      state.faqs = state.faqs.filter((f) => f.id !== btn.dataset.delFaq);
-      renderFaqs();
-      showToast('FAQ ডিলিট করা হয়েছে');
-    });
-  });
-}
-
-document.getElementById('faqForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const fd = new FormData(e.target);
-  const data = await apiFetch('/api/faqs', {
-    method: 'POST',
-    body: JSON.stringify(Object.fromEntries(fd.entries()))
-  });
-  state.faqs.push(data.faq);
-  e.target.reset();
-  renderFaqs();
-  showToast('নতুন FAQ যোগ হয়েছে');
-});
-
-// PIN Unlock
-document.getElementById('pinForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const pin = document.getElementById('pinInput').value.trim();
-  state.pin = pin;
-  try {
-    await loadDashboard();
-    sessionStorage.setItem('uniresearch_admin_pin', pin);
-    document.getElementById('pinOverlay').classList.add('hidden');
-    document.getElementById('pinError').classList.add('hidden');
-  } catch (err) {
-    const errEl = document.getElementById('pinError');
-    errEl.textContent = err.message;
-    errEl.classList.remove('hidden');
-  }
-});
-
-async function loadDashboard() {
-  const data = await apiFetch('/api/bootstrap');
-  state.settings = data.settings;
-  state.services = data.services;
-  state.faqs = data.faqs;
-  state.orders = data.orders;
-  state.integrations = data.integrations;
-  document.getElementById('verifyTokenDisplay').textContent = data.webhookVerifyToken || '';
-
-  renderStatusBadges();
-  renderServices();
-  renderOrders();
-  renderSettings();
-  renderFaqs();
-
-  const chatLog = document.getElementById('chatLog');
-  if (!chatLog.children.length) {
-    appendChatBubble('bot', state.settings.welcomeGreeting || 'স্বাগতম!');
-  }
-}
-
 async function init() {
-  try {
-    const auth = await fetch('/api/auth/status', {
-      headers: state.pin ? { 'x-admin-pin': state.pin } : {}
-    }).then((r) => r.json());
+  setupTabs();
+  setupModals();
+  setupTester();
+  setupSettingsForm();
+  setupPinForm();
 
-    if (auth.pinRequired && !auth.authenticated) {
-      document.getElementById('pinOverlay').classList.remove('hidden');
+  try {
+    const auth = await api('/api/auth/status');
+    if (auth.pinRequired && !state.pin) {
+      $('#pinOverlay').classList.remove('hidden');
       return;
     }
-    await loadDashboard();
+    await loadBootstrap();
   } catch (err) {
     showToast(err.message);
   }
+}
+
+async function loadBootstrap() {
+  const data = await api('/api/admin/bootstrap');
+  state.settings = data.settings;
+  state.products = data.products;
+  state.orders = data.orders;
+  state.integrations = data.integrations;
+
+  renderHeader();
+  renderProducts();
+  renderOrders();
+  renderSettings();
+}
+
+function renderHeader() {
+  $('#headerPageName').textContent = state.settings.pageName || 'UniResearch BD';
+  $('#statTotalProducts').textContent = state.products.length;
+  $('#statInStock').textContent = state.products.filter((p) => p.inStock).length;
+  $('#statTotalOrders').textContent = state.orders.length;
+  $('#statDeliveryCharge').textContent = `${state.settings.deliveryCharge ?? 0} ৳`;
+  $('#ordersCountBadge').textContent = state.orders.length;
+
+  const i = state.integrations;
+  const badges = [
+    { label: i.gemini ? 'Gemini AI: Live' : 'Gemini: Fallback', live: i.gemini },
+    { label: i.facebook ? 'Meta API: Live' : 'Meta: Safe Log', live: i.facebook },
+    { label: i.bulkSms ? 'SMS: Live' : 'SMS: Safe Log', live: i.bulkSms },
+    { label: i.telegram ? 'Telegram: Live' : 'Telegram: Safe Log', live: i.telegram }
+  ];
+  $('#integrationBadges').innerHTML = badges
+    .map((b) => `<span class="badge ${b.live ? 'live' : ''}">${b.label}</span>`)
+    .join('');
+
+  $('#webhookUrlPreview').textContent = `${window.location.origin}/webhook`;
+  $('#verifyTokenPreview').textContent = i.verifyToken || 'uniresearchbd_verify_token_2026';
+}
+
+function setupTabs() {
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      $(`#tab-${btn.dataset.tab}`).classList.add('active');
+    });
+  });
+}
+
+function setupPinForm() {
+  $('#pinForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pin = $('#pinInput').value.trim();
+    const errEl = $('#pinError');
+    errEl.classList.add('hidden');
+    try {
+      await api('/api/auth/verify', {
+        method: 'POST',
+        body: JSON.stringify({ pin })
+      });
+      state.pin = pin;
+      sessionStorage.setItem('uniresearch_admin_pin', pin);
+      $('#pinOverlay').classList.add('hidden');
+      await loadBootstrap();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+}
+
+function renderProducts() {
+  const categories = ['সব', ...new Set(state.products.map((p) => p.category))];
+  if (!categories.includes(state.activeCategory)) state.activeCategory = 'সব';
+
+  $('#categoryFilters').innerHTML = categories
+    .map(
+      (cat) =>
+        `<button class="chip ${cat === state.activeCategory ? 'active' : ''}" data-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`
+    )
+    .join('');
+
+  $('#categoryFilters')
+    .querySelectorAll('.chip')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeCategory = btn.dataset.cat;
+        renderProducts();
+      });
+    });
+
+  const filtered =
+    state.activeCategory === 'সব'
+      ? state.products
+      : state.products.filter((p) => p.category === state.activeCategory);
+
+  const byId = new Map(state.products.map((p) => [p.id, p]));
+
+  $('#productsGrid').innerHTML = filtered
+    .map((p) => {
+      const alt = p.alternativeId ? byId.get(p.alternativeId) : null;
+      return `
+      <div class="product-card ${p.inStock ? '' : 'out-of-stock'}">
+        <div class="product-top">
+          <div>
+            <span class="product-cat">${escapeHtml(p.category)}</span>
+            <h3 class="product-name">${escapeHtml(p.name)}</h3>
+          </div>
+          <label class="switch" title="১ ক্লিকে চালু/বন্ধ করুন">
+            <input type="checkbox" class="stock-toggle" data-id="${escapeHtml(p.id)}" ${p.inStock ? 'checked' : ''} />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="product-price">${p.price} টাকা / ${escapeHtml(p.unit)}</div>
+        ${p.description ? `<p class="muted small">${escapeHtml(p.description)}</p>` : ''}
+        <div class="alt-note">
+          <strong>বন্ধ থাকলে বিকল্প:</strong> ${alt ? `${escapeHtml(alt.name)} (${alt.price} ৳)` : 'সেট করা নেই'}
+        </div>
+        <div class="product-actions">
+          <span class="small ${p.inStock ? 'muted' : 'error-text'}">${p.inStock ? '✅ চালু আছে' : '⛔ বন্ধ আছে'}</span>
+          <div>
+            <button class="btn btn-ghost btn-sm edit-prod-btn" data-id="${escapeHtml(p.id)}">এডিট</button>
+            <button class="btn btn-danger btn-sm del-prod-btn" data-id="${escapeHtml(p.id)}">ডিলিট</button>
+          </div>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  document.querySelectorAll('.stock-toggle').forEach((el) => {
+    el.addEventListener('change', async () => {
+      try {
+        await api(`/api/admin/products/${el.dataset.id}/stock`, {
+          method: 'PATCH',
+          body: JSON.stringify({ inStock: el.checked })
+        });
+        await loadBootstrap();
+        showToast(el.checked ? 'সার্ভিস On করা হয়েছে' : 'সার্ভিস Off করা হয়েছে (বিকল্প চালু)');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+
+  document.querySelectorAll('.edit-prod-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const prod = state.products.find((p) => p.id === btn.dataset.id);
+      if (prod) openProductModal(prod);
+    });
+  });
+
+  document.querySelectorAll('.del-prod-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('এই সার্ভিসটি ডিলিট করতে চান?')) return;
+      try {
+        await api(`/api/admin/products/${btn.dataset.id}`, { method: 'DELETE' });
+        await loadBootstrap();
+        showToast('সার্ভিস ডিলিট করা হয়েছে');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+}
+
+function populateAlternativeSelect(excludeId = '', selectedId = '') {
+  const select = $('#prodAlternative');
+  select.innerHTML =
+    '<option value="">-- কোনো বিকল্প নেই --</option>' +
+    state.products
+      .filter((p) => p.id !== excludeId)
+      .map(
+        (p) =>
+          `<option value="${escapeHtml(p.id)}" ${p.id === selectedId ? 'selected' : ''}>${escapeHtml(p.name)} (${p.price} ৳)</option>`
+      )
+      .join('');
+}
+
+function openProductModal(product = null) {
+  $('#productModalTitle').textContent = product ? 'সার্ভিস / প্যাক এডিট করুন' : 'নতুন সার্ভিস / প্যাক যোগ করুন';
+  $('#prodId').value = product ? product.id : '';
+  $('#prodName').value = product ? product.name : '';
+  $('#prodCategory').value = product ? product.category : 'থিসিস ও আর্কাইভ';
+  $('#prodUnit').value = product ? product.unit : 'প্যাক';
+  $('#prodPrice').value = product ? product.price : '';
+  $('#prodAliases').value = product ? (product.aliases || []).join(', ') : '';
+  $('#prodDesc').value = product ? product.description || '' : '';
+  $('#prodInStock').checked = product ? Boolean(product.inStock) : true;
+  populateAlternativeSelect(product ? product.id : '', product ? product.alternativeId : '');
+  $('#productModal').classList.remove('hidden');
+}
+
+function setupModals() {
+  $('#openAddProductBtn').addEventListener('click', () => openProductModal(null));
+  $('#closeProductModal').addEventListener('click', () => $('#productModal').classList.add('hidden'));
+  $('#cancelProductModal').addEventListener('click', () => $('#productModal').classList.add('hidden'));
+
+  $('#productForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = $('#prodId').value.trim();
+    const payload = {
+      name: $('#prodName').value.trim(),
+      category: $('#prodCategory').value.trim(),
+      unit: $('#prodUnit').value.trim() || 'প্যাক',
+      price: Number($('#prodPrice').value) || 0,
+      alternativeId: $('#prodAlternative').value,
+      aliases: $('#prodAliases').value,
+      description: $('#prodDesc').value.trim(),
+      inStock: $('#prodInStock').checked
+    };
+
+    try {
+      if (id) {
+        await api(`/api/admin/products/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload)
+        });
+        showToast('সার্ভিস আপডেট হয়েছে');
+      } else {
+        await api('/api/admin/products', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        showToast('নতুন সার্ভিস যোগ হয়েছে');
+      }
+      $('#productModal').classList.add('hidden');
+      await loadBootstrap();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+function appendChatBubble(role, text) {
+  const box = $('#chatMessages');
+  const div = document.createElement('div');
+  div.className = `chat-bubble ${role}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendTestChat(text) {
+  appendChatBubble('user', text);
+  try {
+    const res = await api('/api/admin/test/chat', {
+      method: 'POST',
+      body: JSON.stringify({ senderId: state.chatSenderId, text })
+    });
+    appendChatBubble('bot', res.reply);
+    if (res.order) {
+      await loadBootstrap();
+      showToast(`নতুন অর্ডার কনফার্ম হয়েছে (${res.order.id})`);
+    } else if (res.handoff) {
+      showToast('অ্যাডমিন Telegram হ্যান্ডঅফ অ্যালার্ট ট্রিগার হয়েছে');
+    }
+  } catch (err) {
+    appendChatBubble('bot', `ত্রুটি: ${err.message}`);
+  }
+}
+
+function setupTester() {
+  $('#chatForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = $('#chatInput');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    await sendTestChat(text);
+  });
+
+  document.querySelectorAll('.quick-chat-btn').forEach((btn) => {
+    btn.addEventListener('click', () => sendTestChat(btn.dataset.msg));
+  });
+
+  $('#resetChatBtn').addEventListener('click', async () => {
+    await api('/api/admin/test/chat', {
+      method: 'POST',
+      body: JSON.stringify({ senderId: state.chatSenderId, reset: true })
+    });
+    $('#chatMessages').innerHTML =
+      '<div class="chat-bubble bot">চ্যাট সেশন রিসেট করা হয়েছে। নতুন করে টেস্ট শুরু করুন!</div>';
+    showToast('চ্যাট রিসেট হয়েছে');
+  });
+
+  document.querySelectorAll('.quick-comment-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $('#commentInput').value = btn.dataset.msg;
+      $('#commentForm').requestSubmit();
+    });
+  });
+
+  $('#commentForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const message = $('#commentInput').value.trim();
+    const senderName = $('#commentSender').value.trim() || 'শিক্ষার্থী';
+    if (!message) return;
+
+    try {
+      const res = await api('/api/admin/test/comment', {
+        method: 'POST',
+        body: JSON.stringify({ message, senderName })
+      });
+      const box = $('#commentResult');
+      box.classList.remove('hidden', 'spam');
+      if (res.isSpam) {
+        box.classList.add('spam');
+        box.innerHTML = `<strong>🚫 অ্যাকশন: অটো-হাইড (Spam/Negative)</strong>\nকারণ: ${escapeHtml(res.reason)}\n\nএই কমেন্টটি ফেসবুক পোস্ট থেকে অটোমেটিক হাইড করে দেওয়া হবে।`;
+      } else {
+        box.innerHTML =
+          `<strong>✅ অ্যাকশন: পাবলিক রিপ্লাই + ইনবক্স Private Reply</strong>\n\n` +
+          `<strong>📢 পাবলিক কমেন্ট রিপ্লাই:</strong>\n${escapeHtml(res.publicReply)}\n\n` +
+          `<strong>📩 ইনবক্স Private Reply (মেনুসহ):</strong>\n${escapeHtml(res.privateReply)}`;
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+function renderOrders() {
+  const container = $('#ordersList');
+  if (!state.orders.length) {
+    container.innerHTML =
+      '<div class="card muted">এখনো কোনো অর্ডার আসেনি। "লাইভ বট টেস্টার" ট্যাব থেকে একটি টেস্ট অর্ডার করে দেখতে পারেন!</div>';
+    return;
+  }
+
+  const statuses = ['Pending', 'Confirmed', 'On the Way', 'Delivered', 'Cancelled'];
+
+  container.innerHTML = state.orders
+    .map((o) => {
+      const itemsHtml = (o.items || [])
+        .map((i) => `• ${escapeHtml(i.name)} × ${i.qty} = ${i.price * i.qty} টাকা`)
+        .join('<br/>');
+      return `
+      <div class="order-card">
+        <div class="order-head">
+          <div>
+            <strong>${escapeHtml(o.id)}</strong>
+            <span class="muted small"> • ${new Date(o.createdAt).toLocaleString('bn-BD')}</span>
+          </div>
+          <select class="order-status-select" data-id="${escapeHtml(o.id)}" style="width:auto">
+            ${statuses
+              .map((s) => `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`)
+              .join('')}
+          </select>
+        </div>
+        <div class="order-meta">
+          <div><strong>👤 নাম:</strong> ${escapeHtml(o.customerName)}</div>
+          <div><strong>📞 ফোন:</strong> ${escapeHtml(o.phone)}</div>
+          <div><strong>🎓 বিশ্ববিদ্যালয়/ঠিকানা:</strong> ${escapeHtml(o.address)}</div>
+          <div><strong>⏰ সময়:</strong> ${escapeHtml(o.deliveryTime)}</div>
+        </div>
+        <div class="order-items">
+          ${itemsHtml}
+          <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0" />
+          <strong>সাবটোটাল:</strong> ${o.subtotal} ৳ | <strong>ডেলিভারি/প্রসেসিং:</strong> ${o.deliveryCharge} ৳ | <strong>মোট বিল: ${o.total} টাকা</strong>
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  document.querySelectorAll('.order-status-select').forEach((sel) => {
+    sel.addEventListener('change', async () => {
+      try {
+        await api(`/api/admin/orders/${sel.dataset.id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: sel.value })
+        });
+        await loadBootstrap();
+        showToast(`অর্ডার ${sel.dataset.id} স্ট্যাটাস আপডেট হয়েছে`);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  });
+
+  $('#refreshOrdersBtn').onclick = () => loadBootstrap().then(() => showToast('অর্ডার লিস্ট রিফ্রেশ হয়েছে'));
+}
+
+function renderSettings() {
+  const s = state.settings;
+  $('#setPageName').value = s.pageName || '';
+  $('#setPageId').value = s.pageId || '';
+  $('#setPageUrl').value = s.pageUrl || '';
+  $('#setWebsite').value = s.website || '';
+  $('#setBusinessCategory').value = s.businessCategory || '';
+  $('#setDeliveryArea').value = s.deliveryArea || '';
+  $('#setDeliveryCharge').value = s.deliveryCharge ?? 0;
+  $('#setSupportHours').value = s.supportHours || '';
+  $('#setWelcomeNote').value = s.welcomeNote || '';
+}
+
+function setupSettingsForm() {
+  $('#settingsForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          pageName: $('#setPageName').value.trim(),
+          pageId: $('#setPageId').value.trim(),
+          pageUrl: $('#setPageUrl').value.trim(),
+          website: $('#setWebsite').value.trim(),
+          businessCategory: $('#setBusinessCategory').value.trim(),
+          deliveryArea: $('#setDeliveryArea').value.trim(),
+          deliveryCharge: Number($('#setDeliveryCharge').value) || 0,
+          supportHours: $('#setSupportHours').value.trim(),
+          welcomeNote: $('#setWelcomeNote').value.trim()
+        })
+      });
+      await loadBootstrap();
+      showToast('সেটিংস সেভ করা হয়েছে');
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
 }
 
 init();
