@@ -18,7 +18,7 @@ export function getConfig() {
     fbVerifyToken: (process.env.FB_VERIFY_TOKEN || 'uniresearchbd_verify_token_2026').trim(),
     fbPageAccessToken: (process.env.FB_PAGE_ACCESS_TOKEN || '').trim(),
     fbAppSecret: (process.env.FB_APP_SECRET || '').trim(),
-    fbPageId: (process.env.FB_PAGE_ID || '61598208176249').trim(),
+    fbPageId: (process.env.FB_PAGE_ID || '1520402364491604').trim(),
     bulkSmsApiKey: (process.env.BULKSMS_API_KEY || '').trim(),
     bulkSmsSenderId: (process.env.BULKSMS_SENDER_ID || '').trim(),
     bulkSmsApiUrl: (process.env.BULKSMS_API_URL || 'http://bulksmsbd.net/api/smsapi').trim(),

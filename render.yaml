@@ -20,7 +20,7 @@ services:
       - key: FB_VERIFY_TOKEN
         value: uniresearchbd_verify_token_2026
       - key: FB_PAGE_ID
-        value: "61598208176249"
+        value: "1520402364491604"
       - key: FB_PAGE_ACCESS_TOKEN
         sync: false
       - key: FB_APP_SECRET
